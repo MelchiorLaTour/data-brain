@@ -7,7 +7,7 @@ on:
 
 jobs:
   # Windows runs DataBrain inside WSL 2 (Ubuntu), so a real Ubuntu machine is the test bed:
-  # the shared engine in macOS/bin must work there with no PATH tweaks (bin/compat.sh).
+  # the shared engine in Downloads/Mac/Terminal version (recommended)/bin must work there with no PATH tweaks (bin/compat.sh).
   wsl-compatible-scripts:
     runs-on: ubuntu-latest
     steps:
@@ -16,5 +16,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y ripgrep sqlite3
-      - run: python -m unittest discover -s Windows/tests -v
-        working-directory: Terminal version (recommended)
+      - run: python -m unittest discover -s tests -v
+        working-directory: Downloads/Windows/Terminal version (recommended)
