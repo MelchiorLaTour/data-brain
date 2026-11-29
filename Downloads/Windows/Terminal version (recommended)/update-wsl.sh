@@ -28,34 +28,35 @@ count_rows() { if [ -f "$1/moc/index.tsv" ]; then awk '!/^#/' "$1/moc/index.tsv"
 win_home=""
 rows_before="$(count_rows "$OLD")"
 start="$(git rev-parse HEAD)"
+# Your edits = everything that differs from the last published version you had, committed or not.
+base="$(git merge-base HEAD "$TARGET" 2>/dev/null)" || die "this copy shares no history with $TARGET; is it a DataBrain clone?"
 
-# 1. Set your edits aside (tracked files you changed), so git can update the files cleanly.
+# Files the new version adds where you already have an untracked file: stop before touching anything.
+blocking="$(comm -12 <(git ls-files --others | sort) <(git ls-tree -r --name-only "$TARGET" | sort))"
+[ -z "$blocking" ] || die "these files of yours sit where the new version puts its own files. Nothing was changed.
+Move or rename them, then run this again:
+$blocking"
+
+# 1. Set your edits aside.
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-changed=()
-while IFS= read -r -d '' f; do changed+=("$f"); done < <(git diff -z --name-only HEAD)
+changed=() moved=()
+while IFS= read -r -d '' f; do changed+=("$f"); done < <(git diff -z --name-only "$base")
 for f in ${changed[@]+"${changed[@]}"}; do
   mkdir -p "$work/yours/$(dirname "$f")" "$work/base/$(dirname "$f")"
   if [ -f "$f" ]; then cp -p "$f" "$work/yours/$f"; else : > "$work/yours/$f.deleted"; fi
-  git show "HEAD:$f" > "$work/base/$f"
+  git show "$base:$f" > "$work/base/$f" 2>/dev/null || : > "$work/base/$f.added"
 done
 restore() {
-  git merge --abort 2>/dev/null || true
+  for item in ${moved[@]+"${moved[@]}"}; do mkdir -p "$OLD"; mv "$NEW/$item" "$OLD/$item"; done
   git reset -q --hard "$start"
   for f in ${changed[@]+"${changed[@]}"}; do
-    if [ -f "$work/yours/$f.deleted" ]; then rm -f "$f"; else cp -p "$work/yours/$f" "$f"; fi
+    if [ -f "$work/yours/$f.deleted" ]; then rm -f "$f"; else mkdir -p "$(dirname "$f")"; cp -p "$work/yours/$f" "$f"; fi
   done
 }
-[ "${#changed[@]}" -eq 0 ] || git checkout -q HEAD -- "${changed[@]}"
+trap 'rc=$?; [ "$rc" = 0 ] || [ -n "${finished:-}" ] || restore; rm -rf "$work"' EXIT
 
-# 2. Take the new version.
-if ! git merge -q --ff-only "$TARGET" 2>/dev/null; then
-  if ! why="$(git -c user.name=DataBrain -c user.email=update@databrain.local merge -q --no-edit "$TARGET" 2>&1)"; then
-    restore
-    die "git could not merge $TARGET into this copy. Nothing was changed. Git said:
-$why"
-  fi
-fi
+# 2. Take the new version (your edits go back on in step 3).
+git reset -q --hard "$TARGET" || die "git could not switch to $TARGET."
 
 # 3. Put your edits back into the new files: a 3-way merge of what you changed onto the new version.
 conflicts=()
@@ -65,6 +66,11 @@ for f in ${changed[@]+"${changed[@]}"}; do
   # A file still at the same path stays there; an engine file that moved goes to the new engine folder.
   if [ ! -f "$f" ] && [ "$OLD" != "$NEW" ] && { [ -z "$OLD_REL" ] || [[ "$f" == "$OLD_REL/"* ]]; }; then
     rel="$NEW_REL/${f#"$OLD_REL"/}"
+  fi
+  if [ -f "$work/base/$f.added" ]; then
+    if [ -e "$rel" ]; then cp -p "$work/yours/$f" "$rel.yours"; conflicts+=("$rel  (your file: $rel.yours)")
+    else mkdir -p "$(dirname "$rel")"; cp -p "$work/yours/$f" "$rel"; fi
+    continue
   fi
   if [ ! -f "$rel" ]; then
     mkdir -p "$(dirname "$rel")"; cp -p "$work/yours/$f" "$rel.yours"; conflicts+=("$rel.yours (file no longer exists)")
@@ -79,7 +85,6 @@ for f in ${changed[@]+"${changed[@]}"}; do
 done
 
 # 4. Move the index and your brain's own files into the new engine folder (no re-index).
-moved=()
 if [ "$OLD" != "$NEW" ]; then
   for item in moc catalog INBOX.md DELETE-CANDIDATES.md; do
     [ -e "$OLD/$item" ] || continue
@@ -91,15 +96,22 @@ fi
 rows_after="$(count_rows "$NEW")"
 [ "$rows_after" = "$rows_before" ] || conflicts+=("index rows changed: $rows_before before, $rows_after after")
 
+finished=1   # the update itself is done; from here on, problems are reported, not rolled back
 # 5. Repoint the startup hook: Linux-side settings, and Windows-side settings (hook via wsl.exe).
 hook_out=()
-hook_out+=("$(bash "$NEW/bin/register-digest-hook.sh" --repair-only "$HOME/.claude/settings.json" 2>&1)" ) || true
+repair_hook() {  # $1 label, $2 settings file
+  local out
+  if out="$(bash "$NEW/bin/register-digest-hook.sh" --repair-only "$2" 2>&1)"; then hook_out+=("$1$out")
+  else hook_out+=("$1$out"); conflicts+=("startup hook not repaired in $2: $out"); fi
+}
+repair_hook "" "$HOME/.claude/settings.json"
 win_settings="${NB_TEST_WIN_SETTINGS:-}"
 if [ -z "$win_settings" ] && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-  win_home="$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"
+  # cmd.exe complains about a Linux working folder, so run it from C:.
+  win_home="$(cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || win_home=""
   [ -n "$win_home" ] && win_settings="$(wslpath -u "$win_home")/.claude/settings.json"
 fi
-[ -z "$win_settings" ] || hook_out+=("Windows: $(bash "$NEW/bin/register-digest-hook.sh" --repair-only "$win_settings" 2>&1)") || true
+[ -z "$win_settings" ] || repair_hook "Windows: " "$win_settings"
 
 # 6. Report, for you or your AI.
 say "DataBrain updated to $(git rev-parse --short HEAD)."
