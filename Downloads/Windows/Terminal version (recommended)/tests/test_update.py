@@ -83,8 +83,10 @@ class UpdateFromOldCopy(unittest.TestCase):
         whook = win["hooks"]["SessionStart"][0]["hooks"][0]
         # wsl.exe can drop quotes, so its hook has no spaces at all: a * pattern that a Linux
         # shell expands back to exactly the digest script.
-        self.assertTrue(whook["command"].startswith("wsl.exe -d Ubuntu -- bash "), whook["command"])
-        linux_part = whook["command"][len("wsl.exe -d Ubuntu -- "):]
+        # Git Bash (which runs Windows hooks) rewrites /home/... paths unless MSYS_NO_PATHCONV=1.
+        prefix = "MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- "
+        self.assertTrue(whook["command"].startswith(prefix + "bash "), whook["command"])
+        linux_part = whook["command"][len(prefix):]
         self.assertNotIn(" ", linux_part[len("bash "):])
         self.assertNotIn('"', linux_part)
         expanded = subprocess.run(["sh", "-c", "set -- " + linux_part[len("bash "):] + '; echo "$1"'],
@@ -92,6 +94,9 @@ class UpdateFromOldCopy(unittest.TestCase):
         self.assertEqual(expanded, str(new / "bin/brain-digest.sh"))
         self.assertEqual(whook["timeout"], 30)
         self.assertIn("windows/shims", r.stdout)  # reported for the AI to fix
+        # A no-space copy of DOCTRINE.md for @-imports over \\wsl.localhost.
+        self.assertEqual((self.copy / "DOCTRINE.md").read_text(), (new / "DOCTRINE.md").read_text())
+        self.assertEqual(run("git", "status", "--porcelain", "--", "DOCTRINE.md", cwd=self.copy).stdout, "")
         # The repointed hook is a valid shell command despite the spaces in the folder name.
         ran = subprocess.run(["sh", "-c", hook["command"]], env=self.env, capture_output=True, text=True)
         self.assertNotIn("syntax error", ran.stderr)
@@ -107,6 +112,39 @@ class UpdateFromOldCopy(unittest.TestCase):
         canon = (self.copy / NEW_REL / "bin/canon.sh").read_text()
         self.assertIn('VAULT="/mnt/c/Users/me/OneDrive/Notes"', canon)
         self.assertIn('-not -path "*/void/*"', canon)
+
+    def test_clashing_edit_keeps_users_lines_live(self):
+        # The user changed a line the new version also changed: their line must stay live (a
+        # refresh must never fall back to the default folders), other changes still apply.
+        canon = self.copy / "bin/canon.sh"
+        line = '  b="$(basename "$p")"'
+        self.assertIn(line, canon.read_text())
+        canon.write_text(canon.read_text().replace(line, '  b="$(basename -- "$p")"  # mine', 1))
+        r = self.update()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("NEEDS A LOOK", r.stdout)
+        new = self.copy / NEW_REL / "bin/canon.sh"
+        text = new.read_text()
+        self.assertIn('basename -- "$p")"  # mine', text)
+        self.assertIn('VAULT="/mnt/c/Users/me/OneDrive/Notes"', text)
+        self.assertIn("DataBrain-ChatGPT-MCP-", text)  # a newer upstream change elsewhere in the file
+        self.assertNotIn("<<<<<<<", text)
+        self.assertTrue((self.copy / NEW_REL / "bin/canon.sh.new").exists())
+        self.assertEqual(subprocess.run(["bash", "-n", str(new)]).returncode, 0)
+
+    def test_fresh_windows_hook(self):
+        # register-digest-hook.sh --windows adds the Git Bash-safe wsl.exe form to Windows' settings.
+        win = self.tmp / "fresh-win.json"
+        win.write_text("{}")
+        hook_script = REPO / NEW_REL / "bin/register-digest-hook.sh"
+        r = run("bash", str(hook_script), "--windows", str(win), cwd=self.tmp, env=self.env, check=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        h = json.loads(win.read_text())["hooks"]["SessionStart"][0]["hooks"][0]
+        self.assertTrue(h["command"].startswith("MSYS_NO_PATHCONV=1 wsl.exe -d "), h["command"])
+        self.assertNotIn('"', h["command"])
+        self.assertEqual(h["timeout"], 30)
+        again = run("bash", str(hook_script), "--windows", str(win), cwd=self.tmp, env=self.env)
+        self.assertIn("already registered", again.stdout)
 
     def test_blocked_update_changes_nothing(self):
         (self.copy / "AGENTS.md").write_text("in the way\n")

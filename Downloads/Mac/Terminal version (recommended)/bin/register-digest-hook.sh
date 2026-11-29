@@ -7,12 +7,27 @@
 # another DataBrain install that still exists is left alone.
 # Run this by hand (editing global settings via Claude's own tools trips the self-mod
 # classifier; a script you run does not).
-# Usage:  bash path/to/bin/register-digest-hook.sh [--repair-only] [path/to/settings.json]
-#   --repair-only  fix an existing hook, never add one. The Windows update uses it, also on the
-#                  Windows-side settings.json whose hook runs through wsl.exe.
+# Usage:  bash path/to/bin/register-digest-hook.sh [--repair-only] [--windows] [path/to/settings.json]
+#   --repair-only  fix an existing hook, never add one (the Windows update uses it).
+#   --windows      the file is Windows' own Claude settings: its hook starts WSL (see below).
+# Inside WSL with no file given, it also does Windows' own Claude settings when they exist,
+# because Claude Code for Windows is what most people run there.
 set -euo pipefail
-REPAIR_ONLY=0
-[ "${1:-}" = --repair-only ] && { REPAIR_ONLY=1; shift; }
+REPAIR_ONLY=0 WINDOWS=0
+while :; do
+  case "${1:-}" in --repair-only) REPAIR_ONLY=1; shift ;; --windows) WINDOWS=1; shift ;; *) break ;; esac
+done
+if [ -z "${1:-}" ] && [ "$WINDOWS" = 0 ] && grep -qi microsoft /proc/version 2>/dev/null \
+   && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
+  win_home="$(cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || win_home=""
+  win_settings="${win_home:+$(wslpath -u "$win_home")/.claude/settings.json}"
+  if [ -n "$win_settings" ] && [ -f "$win_settings" ]; then
+    flags=(); [ "$REPAIR_ONLY" = 1 ] && flags+=(--repair-only)
+    printf 'Windows Claude: '; bash "${BASH_SOURCE[0]}" ${flags[@]+"${flags[@]}"} --windows "$win_settings" || true
+  fi
+  # Claude Code inside Ubuntu, if installed there too.
+  [ -f "$HOME/.claude/settings.json" ] || { [ -n "${win_settings:-}" ] && [ -f "$win_settings" ] && exit 0; }
+fi
 SETTINGS="${1:-$HOME/.claude/settings.json}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIGEST="$ROOT/bin/brain-digest.sh"
@@ -20,7 +35,7 @@ QUOTED="\"$DIGEST\""
 HOOKCMD="bash $QUOTED"
 # Windows WSL 2 can take ~6s to boot on a cold start, so the hook needs longer there.
 TIMEOUT=5
-grep -qi microsoft /proc/version 2>/dev/null && TIMEOUT=30
+{ [ "$WINDOWS" = 1 ] || grep -qi microsoft /proc/version 2>/dev/null; } && TIMEOUT=30
 
 if [ ! -f "$SETTINGS" ]; then
   [ "$REPAIR_ONLY" = 1 ] && { echo "no settings.json at $SETTINGS, nothing to repair."; exit 0; }
@@ -51,12 +66,21 @@ wsl_path() {
   if [ "${#m[@]}" = 1 ] && [ "${m[0]}" = "$DIGEST" ]; then printf '%s' "$out"; else printf '%s' "$QUOTED"; fi
 }
 
+# Claude Code for Windows runs hooks through Git Bash, which rewrites /home/... into
+# C:/Program Files/Git/home/... unless MSYS_NO_PATHCONV=1 is set.
+if [ "$WINDOWS" = 1 ]; then
+  HOOKCMD="MSYS_NO_PATHCONV=1 wsl.exe -d ${WSL_DISTRO_NAME:-Ubuntu} -- bash $(wsl_path)"
+fi
+
 found=0 fixes='{}'
 while IFS= read -r cmd; do
   found=1
   pre="${cmd%%bash *}"
-  case "$pre" in *wsl*) want="bash $(wsl_path)" ;; *) want="$HOOKCMD" ;; esac
-  [[ "$cmd" == *"$want"* ]] && continue
+  case "$pre" in
+    *wsl*) want="bash $(wsl_path)"; [[ "$pre" == *MSYS_NO_PATHCONV* ]] || pre="MSYS_NO_PATHCONV=1 $pre" ;;
+    *) want="$HOOKCMD" ;;
+  esac
+  [[ "$cmd" == "$pre$want"* ]] && continue
   path="$(digest_path "$cmd")"
   if [ "$path" = "$DIGEST" ] || [ ! -f "$path" ]; then
     post="${cmd#*brain-digest.sh}"

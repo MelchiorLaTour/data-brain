@@ -78,8 +78,11 @@ for f in ${changed[@]+"${changed[@]}"}; do
   fi
   cp "$rel" "$work/new"
   if ! git merge-file -q "$work/new" "$work/base/$f" "$work/yours/$f"; then
-    cp -p "$work/yours/$f" "$rel.yours"; conflicts+=("$rel  (your old version: $rel.yours)")
-    continue
+    # Your edit and the new version changed the same lines. Your lines win there (so canon.sh keeps
+    # indexing YOUR folders); every other new change is kept. The new version's text is in .new.
+    cp "$rel" "$work/new"; cp "$rel" "$rel.new"
+    git merge-file -q --theirs "$work/new" "$work/base/$f" "$work/yours/$f" || true
+    conflicts+=("$rel  (your lines kept where they clashed with the new version; compare with $rel.new, then delete it)")
   fi
   cp "$work/new" "$rel"
 done
@@ -99,9 +102,9 @@ rows_after="$(count_rows "$NEW")"
 finished=1   # the update itself is done; from here on, problems are reported, not rolled back
 # 5. Repoint the startup hook: Linux-side settings, and Windows-side settings (hook via wsl.exe).
 hook_out=()
-repair_hook() {  # $1 label, $2 settings file
+repair_hook() {  # $1 label, $2 settings file, $3 extra flag
   local out
-  if out="$(bash "$NEW/bin/register-digest-hook.sh" --repair-only "$2" 2>&1)"; then hook_out+=("$1$out")
+  if out="$(bash "$NEW/bin/register-digest-hook.sh" --repair-only ${3:-} "$2" 2>&1)"; then hook_out+=("$1$out")
   else hook_out+=("$1$out"); conflicts+=("startup hook not repaired in $2: $out"); fi
 }
 repair_hook "" "$HOME/.claude/settings.json"
@@ -111,7 +114,11 @@ if [ -z "$win_settings" ] && command -v cmd.exe >/dev/null 2>&1 && command -v ws
   win_home="$(cd /mnt/c 2>/dev/null && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || win_home=""
   [ -n "$win_home" ] && win_settings="$(wslpath -u "$win_home")/.claude/settings.json"
 fi
-[ -z "$win_settings" ] || repair_hook "Windows: " "$win_settings"
+[ -z "$win_settings" ] || repair_hook "Windows: " "$win_settings" --windows
+
+# Windows' Claude reads this folder over \\wsl.localhost, where the engine path's spaces break an
+# @-import. Keep a copy of DOCTRINE.md at the top of the clone (where older versions had it).
+rm -f "$REPO/DOCTRINE.md"; cp "$NEW/DOCTRINE.md" "$REPO/DOCTRINE.md"
 
 # 6. Report, for you or your AI.
 say "DataBrain updated to $(git rev-parse --short HEAD)."
@@ -141,4 +148,5 @@ if [ "${#conflicts[@]}" -gt 0 ]; then
   for c in "${conflicts[@]}"; do say "  $c"; done
   exit 2
 fi
+say "Doctrine copy (path without spaces, for @-imports): $REPO/DOCTRINE.md"
 say "Done. Start a new Claude session to see the startup digest."
