@@ -1,7 +1,7 @@
 // 0.2.1 part 45b (Mel, 2026-11-28): an invented healthy ChatGPT install reads PASS in the install check, not PARTIAL. The restart and the
 // download (provenance) can't be checked from inside ChatGPT, so they are plain fact lines, not BLOCKED checks. Installed files that are checked
 // and do not match their build record are still a FAIL. Real built zip, fake HOME, invented notes; GitHub is answered by a local stub
-// (loaded with --import), whose release record is the installed build record marked clean. Nothing touches the network or the real home.
+// (github-stub.mjs, loaded with --import), whose release record is the installed build record marked clean. Nothing touches the network or the real home.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -27,27 +27,15 @@ const dest = path.join(home, 'Library/Application Support/DataBrain/app/0.2.1');
 const buildinfoPath = path.join(dest, 'BUILDINFO.txt');
 await fs.writeFile(buildinfoPath, readFileSync(buildinfoPath, 'utf8').replace('source_tree=dirty', 'source_tree=clean'));
 const record = readFileSync(buildinfoPath, 'utf8');
-const sha = record.match(/^engine_revision=(\w+)$/m)[1];
 
-// the GitHub stub: the published v0.2.1 release with the three new asset names, the commit and the tag
-const stub = path.join(work, 'github-stub.mjs');
-await fs.writeFile(stub, `
-const record = ${JSON.stringify(record)}; const sha = ${JSON.stringify(sha)};
-const tag = 'v0.2.1'; const stem = 'DataBrain-ChatGPT-MCP-0.2.1';
-const base = 'https://github.com/MelchiorLaTour/data-brain/releases/download/' + tag + '/';
-const names = [stem + '.zip', stem + '.zip.sha256', stem + '.buildinfo.txt'];
-globalThis.fetch = async input => {
-  const url = String(input?.url ?? input);
-  if (url.endsWith('/releases/tags/' + tag)) return new Response(JSON.stringify({ tag_name: tag, draft: false, prerelease: false, assets: names.map(name => ({ name, browser_download_url: base + name })) }));
-  if (url.endsWith('/commits/' + sha)) return new Response(JSON.stringify({ sha }));
-  if (url.endsWith('/git/ref/tags/' + tag)) return new Response(JSON.stringify({ object: { sha, type: 'commit' } }));
-  if (url === base + stem + '.buildinfo.txt') return new Response(record);
-  return new Response('not found', { status: 404 });
-};`);
+// GitHub is the local stub (github-stub.mjs): the published v0.2.1 release with the three new asset names, this build record, its commit and its tag
+const stub = fileURLToPath(new URL('./github-stub.mjs', import.meta.url));
+const published = path.join(work, 'published.buildinfo.txt');
+await fs.writeFile(published, record);
 
 const config = readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
 const args = JSON.parse(config.match(/^args = (\[.*\])$/m)[1]);
-const server = startChatgpt({ home, nodeArgs: ['--import', stub], env: { DATABRAIN_TEST_CONSENT: 'ask', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' }, script: args[0], node: config.match(/^command = "(.*)"$/m)[1], extraArgs: args.slice(1) });
+const server = startChatgpt({ home, nodeArgs: ['--import', stub], env: { DATABRAIN_TEST_CONSENT: 'ask', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop', DATABRAIN_TEST_GITHUB_RECORD: published }, script: args[0], node: config.match(/^command = "(.*)"$/m)[1], extraArgs: args.slice(1) });
 try {
   await server.initialize({ elicitation: { form: {}, url: {} } });
   server.answerWith(async params => ({ action: 'accept', content: { folders: params.requestedSchema.properties.folders.default } }));

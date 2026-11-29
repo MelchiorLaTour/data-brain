@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeHome, startChatgpt } from './chatgpt-harness.mjs';
+// part 45e: GitHub is a local stub (github-stub.mjs, no release published), so the install check never asks the real GitHub
+const githubStub = fileURLToPath(new URL('./github-stub.mjs', import.meta.url));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const scratchTgz = path.join(os.homedir(), 'Claude/databrain_public_release/scratch/node-official/dl/node.tgz');
@@ -83,7 +85,7 @@ try {
   const args = JSON.parse(config.match(/^args = (\[.*\])$/m)[1]);
   assert.equal(command, path.join(dest, 'node/bin/node'));
   // Part 41: the ChatGPT app's app-server sets CODEX_INTERNAL_ORIGINATOR_OVERRIDE and env_vars forwards it; without it (Codex in Terminal) the server stands down.
-  const server = startChatgpt({ home: fresh.home, script: args[0], node: command, extraArgs: args.slice(1), env: { CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' } });
+  const server = startChatgpt({ home: fresh.home, nodeArgs: ['--import', githubStub], script: args[0], node: command, extraArgs: args.slice(1), env: { CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex Desktop' } });
   try {
     const init = await server.initialize({ elicitation: { form: {} } });
     assert.equal(init.serverInfo.name, 'databrain');
@@ -93,6 +95,7 @@ try {
     const verify = await server.tool('databrain_verify_install');
     assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.1; packaged files match their embedded digest/.test(verify), verify);
     assert(!/^FAIL:/m.test(verify), verify);
+    assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.1 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
   } finally { await server.stop(); }
   assert(!existsSync(path.join(fresh.home, 'DataBrain')), 'starting the server does not create the brain either');
 
