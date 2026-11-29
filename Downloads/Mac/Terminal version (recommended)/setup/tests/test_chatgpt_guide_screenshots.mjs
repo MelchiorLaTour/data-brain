@@ -13,7 +13,7 @@ const step = n => html.match(new RegExp(`<span class="n">${n} →</span>([\\s\\S
 
 const SHOTS = [
   // [name, step, text that must come before the image in that step, text that must come after it (or null), alt must name]
-  ['step3-installer-folder', 3, 'double-click <strong>Install DataBrain for ChatGPT</strong>', null, /Install DataBrain for ChatGPT/],
+  ['step3-installer-folder', 3, 'double-click <strong>Installer</strong>', null, /Installer - DataBrain ChatGPT MCP/],
   ['step4-not-opened', 4, 'Click <strong>Done</strong>.', 'System Settings', /Done/],
   ['step4-open-anyway', 4, 'and click <strong>Open</strong>.', null, /Open Anyway/],
 ];
@@ -40,6 +40,14 @@ for (const [name, n, before, after, altMust] of SHOTS) {
   assert(png.readUInt32BE(16) > 200 && png.readUInt32BE(20) > 200, `${name} is not an empty placeholder (${png.readUInt32BE(16)}x${png.readUInt32BE(20)})`);
 }
 assert.equal(imgs.length, SHOTS.length, `exactly the ${SHOTS.length} screenshots, found ${imgs.length}`);
+// Part 45: the step 3 picture shows the 3 new items (Installer, payload, Uninstaller), not the old 4-item folder
+{
+  const { createHash } = await import('node:crypto');
+  const tag = step(3).match(/<img\b[^>]*data-shot="step3-installer-folder"[^>]*>/)[0];
+  const png = Buffer.from(attr(tag, 'src').replace(/^data:image\/png;base64,/, ''), 'base64');
+  assert.notEqual(createHash('sha256').update(png).digest('hex'), '6f769d8e41c8fed7e82ff2c2d63edf6778a296e135feece7198636f442ffe701', 'step 3 no longer shows the old folder (install file, payload, PAYLOAD.sha256, uninstall file)');
+  assert(/Installer - DataBrain ChatGPT MCP\.command, the folder payload, and Uninstaller - DataBrain ChatGPT MCP\.command/.test(attr(tag, 'alt')) && !/PAYLOAD\.sha256/.test(attr(tag, 'alt')), 'step 3 alt text names the 3 new items and no longer the checksum file');
+}
 
 // width cap so step text stays on a laptop screen: about 360 to 420 px
 const rule = html.match(/\.shot\s*\{([^}]*)\}/)?.[1] ?? '';

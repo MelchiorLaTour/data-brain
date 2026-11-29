@@ -1,7 +1,7 @@
 #!/bin/bash
-# Uninstall DataBrain for ChatGPT. Double-click this file (Terminal opens and runs it).
+# Uninstaller - DataBrain ChatGPT MCP. Double-click this file (Terminal opens and runs it).
 #
-# It removes what "Install DataBrain for ChatGPT" added, and nothing else:
+# It removes what "Installer - DataBrain ChatGPT MCP" added, and nothing else:
 #   1. the save-a-note skill ~/.agents/skills/databrain-save-note (only if DataBrain created it: a folder of that name that is not ours is left alone);
 #   2. the entry named "databrain" in ~/.codex/config.toml (only if it points into DataBrain's own app folder), after a backup of the file;
 #      and the marked always-on rule block (developer_instructions) in the same file, if DataBrain added it;
@@ -10,7 +10,8 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION="$(tr -d '[:space:]' < "$HERE/payload/setup/chatgpt/VERSION" 2>/dev/null)"
+PAYLOAD="$HERE/payload"
+VERSION="$(tr -d '[:space:]' < "$PAYLOAD/setup/chatgpt/VERSION" 2>/dev/null)"
 case "$VERSION" in
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) printf '%s\n' "This folder is incomplete (its version file is missing), so nothing was removed. Download the installer again and open the new copy."; exit 1 ;;
@@ -71,7 +72,7 @@ if [ -f "$CONFIG" ]; then
           print }
         END { if (inside) printf "%s", pending }' "$CONFIG" > "$NEW_CONFIG"
       /usr/bin/perl -0pi -e 's/\n\n\z/\n/' "$NEW_CONFIG"   # the installer put one blank line before its entry; it goes with it
-      RULE_NOTE="$(bash "$HERE/payload/setup/chatgpt/always-on-rule.sh" remove "$NEW_CONFIG" --no-backup 2>&1)" || RULE_NOTE="could not be changed, so it was left as it was"   # the marked rule block goes in the same backup and write
+      RULE_NOTE="$(bash "$PAYLOAD/setup/chatgpt/always-on-rule.sh" remove "$NEW_CONFIG" --no-backup 2>&1)" || RULE_NOTE="could not be changed, so it was left as it was"   # the marked rule block goes in the same backup and write
       BACKUP="$CONFIG.databrain-backup-$(date +%Y%m%d-%H%M%S)"
       if cp -p "$CONFIG" "$BACKUP" && cat "$NEW_CONFIG" > "$CONFIG"; then CONFIG_NOTE="DataBrain removed (the old file is saved as $(shown "$BACKUP"))"
       else CONFIG_NOTE="could not be changed, so it was left as it was"; fi
@@ -80,7 +81,7 @@ if [ -f "$CONFIG" ]; then
   esac
 fi
 say "  ChatGPT:    $(shown "$CONFIG") $CONFIG_NOTE"
-if [ -z "$RULE_NOTE" ]; then RULE_NOTE="$(bash "$HERE/payload/setup/chatgpt/always-on-rule.sh" remove "$CONFIG" 2>&1)" || RULE_NOTE="could not be changed, so it was left as it was"; fi
+if [ -z "$RULE_NOTE" ]; then RULE_NOTE="$(bash "$PAYLOAD/setup/chatgpt/always-on-rule.sh" remove "$CONFIG" 2>&1)" || RULE_NOTE="could not be changed, so it was left as it was"; fi
 say "  Rule:       $RULE_NOTE"
 
 # 3. this version's copy

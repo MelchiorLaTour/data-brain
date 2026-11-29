@@ -1,22 +1,23 @@
 #!/bin/bash
-# Install DataBrain for ChatGPT. Double-click this file (Terminal opens and runs it).
+# Installer - DataBrain ChatGPT MCP. Double-click this file (Terminal opens and runs it).
 #
 # What it does, in order, and nothing else:
-#   1. checks that this folder is complete and unchanged (a sha256 for every file);
+#   1. checks that the folder "payload" next to it is complete and unchanged (a sha256 for every file, listed in its PAYLOAD.sha256);
 #   2. copies DataBrain and its own copy of Node to ~/Library/Application Support/DataBrain/app/<version>/;
 #   3. adds one entry named "databrain" to ~/.codex/config.toml (the file ChatGPT reads for local tools), after a backup;
 #   4. stops DataBrain servers from an earlier install that are still running (ChatGPT's helper can keep one alive for days with the old code);
 #   5. adds one small skill, ~/.agents/skills/databrain-save-note/SKILL.md, that tells ChatGPT to save notes through DataBrain. It never replaces a folder of
-#      that name that DataBrain did not create (the file carries DataBrain's marker line), and "Uninstall DataBrain for ChatGPT" removes it.
+#      that name that DataBrain did not create (the file carries DataBrain's marker line), and "Uninstaller - DataBrain ChatGPT MCP" removes it.
 #   6. adds one marked block (developer_instructions: a short rule telling ChatGPT to look in DataBrain first and to keep private files private) to the
-#      same settings file, only when you have no developer_instructions of your own. "Uninstall DataBrain for ChatGPT" removes exactly that block.
+#      same settings file, only when you have no developer_instructions of your own. "Uninstaller - DataBrain ChatGPT MCP" removes exactly that block.
 # It never opens, reads or changes your documents and never creates your DataBrain. Running it again updates DataBrain and keeps
 # the brain you already have. Bash 3.2 and tools that ship with macOS only.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PAYLOAD="$HERE/payload"
-MANIFEST="$HERE/PAYLOAD.sha256"
+MANIFEST_NAME="PAYLOAD.sha256"   # inside the payload folder; it lists every other file there and is not copied to the Mac
+MANIFEST="$PAYLOAD/$MANIFEST_NAME"
 # The Node that ships inside the package: the unmodified official 24.22.2 build for Apple Silicon, signed and notarized by the Node.js Foundation.
 NODE_SHA256="b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a"
 NODE_VERSION="v24.22.2"
@@ -48,16 +49,16 @@ say ""
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != "1" ]; then
   stop_here "This Mac has an Intel processor, and DataBrain for ChatGPT 0.2.1 is not supported on Intel Macs."
 fi
-[ -d "$PAYLOAD" ] && [ -f "$MANIFEST" ] || stop_here "This folder is incomplete (the payload folder or PAYLOAD.sha256 is missing)." "Download the installer again and open the new copy."
+[ -d "$PAYLOAD" ] && [ -f "$MANIFEST" ] || stop_here "This folder is incomplete (the payload folder or its PAYLOAD.sha256 is missing)." "Download the installer again and open the new copy."
 VERSION="$(tr -d '[:space:]' < "$PAYLOAD/setup/chatgpt/VERSION" 2>/dev/null)"
 case "$VERSION" in
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) stop_here "The version file inside this folder is missing or unreadable." "Download the installer again and open the new copy." ;;
 esac
 
-# Every file listed with its sha256, no file missing, no file added, no link.
+# Every file listed with its sha256, no file missing, no file added, no link. The list itself (at the top of the folder) is not in the list.
 hash_list() {
-  (cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r file; do shasum -a 256 "$file"; done)
+  (cd "$1" && find . -type f | sed 's|^\./||' | grep -vxF "$MANIFEST_NAME" | LC_ALL=C sort | while IFS= read -r file; do shasum -a 256 "$file"; done)
 }
 verify_tree() {
   [ -z "$(find "$1" -type l 2>/dev/null)" ] || return 1
@@ -157,6 +158,7 @@ mkdir -p "$APP_ROOT" || stop_here "Could not create $(shown "$APP_ROOT")."
 STAGE="$APP_ROOT/.installing-$VERSION.$$"
 rm -rf "$STAGE"
 cp -R "$PAYLOAD" "$STAGE" || stop_here "Could not copy the files (is the disk full?)."
+rm -f "$STAGE/$MANIFEST_NAME"   # the checksum list stays in the download: the installed copy is exactly the files it lists
 verify_tree "$STAGE" || stop_here "The copy on your disk did not match its checksums (the disk may be failing or full)."
 OLD=""
 if [ -e "$DEST" ]; then
@@ -237,7 +239,7 @@ say ""
 say "DataBrain for ChatGPT $VERSION is installed."
 say "  Where:      $(shown "$DEST")"
 say "  ChatGPT:    $(shown "$CONFIG") $CONFIG_NOTE"
-say "  Skill:      $SKILL_NOTE $(shown "$SKILL_DEST") (it tells ChatGPT to save notes through DataBrain; \"Uninstall DataBrain for ChatGPT\" removes it)"
+say "  Skill:      $SKILL_NOTE $(shown "$SKILL_DEST") (it tells ChatGPT to save notes through DataBrain; \"Uninstaller - DataBrain ChatGPT MCP\" removes it)"
 say "  Rule:       $RULE_NOTE"
 say "  Your files: not touched. No DataBrain was created, and one you already have is kept."
 say ""

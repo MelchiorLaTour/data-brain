@@ -20,7 +20,7 @@ const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], {
 });
 assert.equal(build.status, 0, `build failed: ${build.stdout}\n${build.stderr}`);
 assert(/Boot test OK/.test(build.stdout), build.stdout);
-const zip = path.join(out, 'DataBrain-ChatGPT-Installer-0.2.1.zip');
+const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.1.zip');
 const expectedZipSha = readFileSync(`${zip}.sha256`, 'utf8').split(/\s+/)[0];
 assert.equal(execFileSync('shasum', ['-a', '256', zip], { encoding: 'utf8' }).split(/\s+/)[0], expectedZipSha, 'the .sha256 file matches the zip');
 
@@ -30,12 +30,12 @@ async function unpack(label) {
   const folder = path.join(work, `unpacked-${label}`);
   await fs.mkdir(folder);
   execFileSync('ditto', ['-x', '-k', zip, folder]);
-  const top = path.join(folder, 'DataBrain-ChatGPT-Installer-0.2.1');
+  const top = path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.1');
   execFileSync('xattr', ['-wr', 'com.apple.quarantine', '0083;6ae7cc02;Safari;', top]);
   return top;
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const run = (top, home) => spawnSync(path.join(top, 'Install DataBrain for ChatGPT.command'), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const run = (top, home) => spawnSync(path.join(top, 'Installer - DataBrain ChatGPT MCP.command'), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const readRawConfig = home => readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
 // Part 25 G: the installer also writes one marked always-on rule block (developer_instructions) before the first table. Every check below is about the databrain
 // entry and the user's own lines, so they read the file without that block; the block itself is checked at the end of step 1 and by test_always_on_rule.mjs.
@@ -57,6 +57,10 @@ const noBackups = async home => (await fs.readdir(path.join(home, '.codex')).cat
 try {
   // 1. fresh install, no settings file yet
   let top = await unpack('fresh');
+  // Part 45 (Mel, 2026-11-28): the unzipped folder shows exactly 3 items, each starting with the word the user needs; the checksum list is inside the folder
+  assert.deepEqual((await fs.readdir(top)).sort(), ['Installer - DataBrain ChatGPT MCP.command', 'Uninstaller - DataBrain ChatGPT MCP.command', 'payload'], 'the unzipped folder shows Installer, the folder and Uninstaller, nothing else');
+  assert(existsSync(path.join(top, 'payload/PAYLOAD.sha256')), 'PAYLOAD.sha256 is inside the folder');
+  assert(!readFileSync(path.join(top, 'payload/PAYLOAD.sha256'), 'utf8').split('\n').some(line => / PAYLOAD\.sha256$/.test(line)), 'the checksum list does not list itself');
   const fresh = await fakeHome('installer-fresh');
   const first = run(top, fresh.home);
   assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
@@ -69,6 +73,7 @@ try {
   for (const file of ['node/bin/node', 'setup/mcp/server.mjs', 'setup/chatgpt/VERSION', 'BUILDINFO.txt', 'bin/fts.sh']) assert(existsSync(path.join(dest, file)), `${file} installed`);
   assert.equal(execFileSync(path.join(dest, 'node/bin/node'), ['-v'], { encoding: 'utf8' }).trim(), 'v24.22.2');
   assert.deepEqual((await fs.readdir(appRootOf(fresh.home))).sort(), ['0.2.1'], 'no staging leftovers');
+  assert(!existsSync(path.join(dest, 'PAYLOAD.sha256')), 'the checksum list stays in the download: the installed copy is exactly the files it lists');
   assert(!existsSync(path.join(fresh.home, 'DataBrain')), 'the installer never creates the brain');
   assert.deepEqual(await fs.readdir(fresh.home).then(names => names.sort()), ['.agents', '.codex', 'Documents', 'Library'], 'nothing else appeared in the home folder (Documents is the fake home\'s own empty folder)');
 
@@ -184,7 +189,10 @@ try {
     'a file added': async dir => fs.writeFile(path.join(dir, 'payload/extra.txt'), 'added\n'),
     'a file removed': async dir => fs.rm(path.join(dir, 'payload/bin/fts.sh')),
     'a link added': async dir => fs.symlink('/etc/hosts', path.join(dir, 'payload/link')),
-    'the checksum list removed': async dir => fs.rm(path.join(dir, 'PAYLOAD.sha256')),
+    'the checksum list removed': async dir => fs.rm(path.join(dir, 'payload/PAYLOAD.sha256')),
+    'the checksum list edited': async dir => fs.appendFile(path.join(dir, 'payload/PAYLOAD.sha256'), `${'0'.repeat(64)}  bin/extra.sh\n`),
+    'the checksum list moved back to the old place': async dir => fs.rename(path.join(dir, 'payload/PAYLOAD.sha256'), path.join(dir, 'PAYLOAD.sha256')),
+    'a file added next to the checksum list': async dir => fs.writeFile(path.join(dir, 'payload/PAYLOAD.sha256.bak'), 'added\n'),
   };
   for (const [label, damageIt] of Object.entries(damage)) {
     const broken = await unpack(`damaged-${label.replace(/\W+/g, '-')}`);

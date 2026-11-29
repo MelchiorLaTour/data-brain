@@ -1,10 +1,8 @@
-# DataBrain for the ChatGPT app (Mac) (test)
+# DataBrain ChatGPT MCP (Mac)
 
 ## [Install guide (PDF): DataBrain-ChatGPT-install-guide.pdf](DataBrain-ChatGPT-install-guide.pdf)
 
-## [Click here to download DataBrain-ChatGPT-Installer-0.2.1.zip](https://github.com/MelchiorLaTour/data-brain/raw/main/Downloads/Mac/ChatGPT%20app/DataBrain-ChatGPT-Installer-0.2.1.zip)
-
-**Test build.** Not released yet: still being tested in the ChatGPT app. Do not use it unless you were asked to test it.
+## [Click here to download DataBrain-ChatGPT-MCP-0.2.1.zip](https://github.com/MelchiorLaTour/data-brain/raw/main/Downloads/Mac/ChatGPT%20app/DataBrain-ChatGPT-MCP-0.2.1.zip)
 
 It downloads straight to your Downloads folder. Then follow the install steps you were sent, or the install guide linked above.
 

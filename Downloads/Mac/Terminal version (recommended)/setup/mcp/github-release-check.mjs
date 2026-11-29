@@ -77,7 +77,7 @@ export async function checkGitHubRelease({ manifest, packageInfo, build, fetchIm
     }
     if (release.draft === true) return { state: 'BLOCKED', detail: `GitHub release ${expectedTag} is still a draft.` };
     const codexStem = `databrain-codex-${version}-${packageInfo?.architecture}`;
-    const chatgptStem = `DataBrain-ChatGPT-Installer-${version}`;
+    const chatgptStem = `DataBrain-ChatGPT-MCP-${version}`;   // part 45 name (before: DataBrain-ChatGPT-Installer-)
     const requiredAssets = packageKind === 'codex'
       ? [`${codexStem}.zip`, `${codexStem}.zip.sha256`, `${codexStem}.buildinfo.txt`]
       : packageKind === 'chatgpt'

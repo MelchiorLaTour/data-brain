@@ -9,7 +9,7 @@ Open **[Downloads](Downloads)**, then your computer:
 - **[Mac](Downloads/Mac)**
   - **[Terminal version (recommended)](Downloads/Mac/Terminal%20version%20%28recommended%29)**: for Claude Code users.
   - **[Claude app](Downloads/Mac/Claude%20app)**: for the Claude desktop app.
-  - **[ChatGPT app](Downloads/Mac/ChatGPT%20app)**: for the ChatGPT desktop app. Pre-release.
+  - **[ChatGPT app](Downloads/Mac/ChatGPT%20app)**: DataBrain ChatGPT MCP, for the ChatGPT desktop app.
 - **[Windows](Downloads/Windows)**
   - **[Terminal version (recommended)](Downloads/Windows/Terminal%20version%20%28recommended%29)**: for Claude Code users, through WSL 2.
 

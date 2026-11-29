@@ -94,7 +94,7 @@ export async function scanSelectedFiles({ roots }) {
       if (isSensitivePath(candidate)) continue;
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (excludedDirectories.has(entry.name) || entry.name.endsWith('.app') || entry.name.startsWith('.conda') || entry.name.startsWith('.venv') || entry.name === 'site-packages' || entry.name.startsWith('DataBrain-ChatGPT-Installer-')) continue;
+        if (excludedDirectories.has(entry.name) || entry.name.endsWith('.app') || entry.name.startsWith('.conda') || entry.name.startsWith('.venv') || entry.name === 'site-packages' || entry.name.startsWith('DataBrain-ChatGPT-Installer-') || entry.name.startsWith('DataBrain-ChatGPT-MCP-')) continue;
         if (['moc', 'app-content', '.databrain'].includes(entry.name) && await isBrainGeneratedFolder(candidate, entry.name)) continue;   // a DataBrain's generated folders are never indexed
         const pieces = path.relative(root, candidate).split(path.sep);
         if (pieces.some((piece, index) => piece === 'Resources' && pieces[index + 1] === 'Sensitive')) continue;
