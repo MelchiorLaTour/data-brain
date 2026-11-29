@@ -56,6 +56,7 @@ const appReaders = codexMode ? null : await import('./app-readers.mjs');
 const host = chatgptMode ? await import('./hosts/chatgpt.mjs') : null;   // the ChatGPT host's own text; the Claude host never loads it
 const indexWorkerMode = process.argv.includes('--databrain-run-index-worker');
 const cloudWorkerMode = process.argv.includes('--databrain-run-cloud-worker');   // part 35: the ChatGPT host's detached cloud-download worker
+const catchupWorkerMode = process.argv.includes('--databrain-run-catchup-worker');   // part 46: the ChatGPT host's detached refresh + housekeeping worker
 const indexWorkerJobFlag = process.argv.indexOf('--databrain-job-id');
 const indexWorkerJobId = indexWorkerJobFlag >= 0 ? (process.argv[indexWorkerJobFlag + 1] || '') : '';
 const indexWorkerRefresh = process.argv.includes('--databrain-run-index-refresh');
@@ -3589,7 +3590,7 @@ async function runMaintenance() {
 }
 
 function scheduleMaintenance() {
-  if (maintenanceTimer || codexMode || cloudWorkerMode) return;
+  if (maintenanceTimer || codexMode || cloudWorkerMode || catchupWorkerMode) return;
   maintenanceTimer = setTimeout(async () => {
     maintenanceTimer = null;
     maintenanceRuns += 1;
@@ -4689,6 +4690,77 @@ async function runCloudWorker() {
   }
 }
 
+// ---- Part 46: the ChatGPT host's catch-up runs in a detached worker ----
+// ChatGPT closes DataBrain between chats, so a refresh or a housekeeping pass that lived inside a server died with it, and new files in the approved
+// folders were never added (2026-11-29: nothing ran between 12:56 and 13:47 on Mel's Mac). Whenever a ChatGPT server finds the index behind the
+// folders (at start, on a search, in the install check) it starts this worker: the same file with --databrain-run-catchup-worker. It takes its own
+// lock (one worker at a time; a second one leaves at once), refreshes until the index is current, then runs the housekeeping pass after the usual
+// quiet spell, and exits. It stands down while the post-update privacy re-check or the cloud download runs: those finish the update themselves.
+const CATCHUP_WORKER_LOCK = 'catchup-worker-lock.sqlite';
+const catchupMaxMs = () => Number(testHook('DATABRAIN_TEST_CATCHUP_MAX_MS')) || 2 * 3600000;
+
+async function launchCatchupWorker(reason) {
+  if (!chatgptMode || cloudWorkerMode || catchupWorkerMode || indexWorkerMode || !stateDir || repairRunning || testHook('DATABRAIN_TEST_NO_CATCHUP_WORKER') === '1') return false;
+  if (lockHeldElsewhere(CATCHUP_WORKER_LOCK)) return false;   // one is running: it picks up this change too
+  const state = await readState().catch(() => ({}));
+  if (!['verification pending', 'ready'].includes(state.stage) || cloudWorkerRunning(state) || await privacyRecheckPending()) return false;
+  const id = randomUUID();
+  logStage({ kind: 'catch-up', id }, 'catchup-worker', Date.now(), `launching a detached worker (${reason})`);
+  const worker = spawn(process.execPath, [path.resolve(here, 'server.mjs'), '--databrain-client', launchSettings.client, '--databrain-run-catchup-worker', '--databrain-job-id', id], { cwd: engine, env: process.env, detached: true, stdio: 'ignore' });
+  await new Promise((resolve, reject) => { worker.once('spawn', resolve); worker.once('error', reject); });
+  worker.unref();
+  return true;
+}
+
+// Server start: a housekeeping pass left waiting, or folders that changed since the last index.
+async function catchUpAtStart() {
+  if (!chatgptMode || !stateDir || lockHeldElsewhere(CATCHUP_WORKER_LOCK)) return;
+  const state = await readState().catch(() => ({}));
+  if (!['verification pending', 'ready'].includes(state.stage)) return;
+  if (existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE)) || await indexIsStale(await validateStoredRoots(state))) await launchCatchupWorker('server start');
+}
+
+async function runCatchupWorker() {
+  const logJob = { kind: 'catch-up', id: indexWorkerJobId };
+  const startedMs = Date.now();
+  const lockJob = {};
+  let acquired = false;
+  for (let attempt = 0; attempt < 5 && !acquired; attempt += 1) { if (attempt) await sleepMs(100); acquired = await acquireIndexWorkerLock(lockJob, CATCHUP_WORKER_LOCK); }
+  if (!acquired) { logStage(logJob, 'catchup-worker', startedMs, `pid=${process.pid} another worker holds the lock: this one exits`); return; }
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, stopAllGroups);
+  logStage(logJob, 'catchup-worker', startedMs, `pid=${process.pid} started`);
+  let outcome = 'index current, nothing left to tidy';
+  try {
+    const deadline = Date.now() + catchupMaxMs();
+    for (;;) {
+      if (Date.now() > deadline) { outcome = 'time limit reached; the next DataBrain start carries on'; break; }
+      const state = await readState();
+      if (!['verification pending', 'ready'].includes(state.stage)) { outcome = `stage "${state.stage}": nothing to catch up`; break; }
+      if (await privacyRecheckPending() || cloudWorkerRunning(state)) { outcome = 'the privacy re-check or the cloud download finishes the update itself'; break; }
+      // Part 22: no job that only waits for the lock. Another process is updating the index: look again once it lets go (if it dies, it lets go too).
+      if (lockHeldElsewhere('index-worker-lock.sqlite')) { await sleepMs(lockPollMs()); continue; }
+      const roots = await validateStoredRoots(state);
+      let result = null;
+      try { result = await freshnessResultFor(roots); } catch {}
+      if (!result || result.stale) {
+        const job = startAutoRefresh(roots, result);
+        await job.done;
+        if (job.status !== 'complete') { outcome = `refresh ${job.status}`; break; }
+        continue;   // look again: a file may have changed while it ran
+      }
+      if (!existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE))) break;
+      if (housekeepingBusy()) { await sleepMs(Math.min(30000, Math.max(100, Math.round(housekeepingIdleMs() / 10)))); continue; }   // a chat is going on: tidy after a quiet spell
+      // A live server waiting to tidy runs the pass itself (one pass, as before); this worker runs it only once no server has been waiting for a while.
+      if (Date.now() - emptyFileMs(HOUSEKEEPING_WAITER_FILE) < housekeepingWaiterQuietMs()) { await sleepMs(lockPollMs()); continue; }
+      startHousekeepingJob(emptyFileMs(HOUSEKEEPING_PENDING_FILE));
+      await housekeepingJob.done;
+      if (housekeepingJob.status !== 'complete') { outcome = `housekeeping ${housekeepingJob.status}`; break; }
+    }
+  } catch (error) { outcome = `failed: ${String(error.message || '').slice(0, 150)}`; }
+  finally { await releaseIndexWorkerLock(lockJob); }
+  logStage(logJob, 'catchup-worker', startedMs, `pid=${process.pid} finished: ${outcome}`);
+}
+
 // Batch limits follow the free space. A tight disk keeps the floor, ~50 files or ~500 MB; with room to spare the batch may grow to half of the free
 // space minus the working margin (and up to 400 files), because every batch pays its own fixed indexing cost. Files are packed by size (largest
 // first into the first batch that still has room) so tiny files fill the gaps beside big ones and no file is left alone in a batch of its own.
@@ -5453,6 +5525,8 @@ async function checkFreshnessAndRefresh(wait = false) {
   if ([...activeJobs.values()].some(job => job.kind === 'cloud fetch' && job.status === 'running') || (chatgptMode && cloudWorkerRunning(await readState().catch(() => ({}))))) {
     return `\n\nFreshness: ${summary}; a cloud download is indexing files right now and finishes the update itself.`;
   }
+  // Part 46: ChatGPT may close this server at any moment; the worker finishes the update (and the tidy-up after it) if it does.
+  if (chatgptMode) await launchCatchupWorker('stale on use').catch(() => false);
   // Part 22: ChatGPT starts a new DataBrain process for every list it refreshes (six in 43 s on 2026-11-16), and each one made its own job that only waited
   // for the lock and then found the work done. A process that finds another one updating the index makes no job and waits for none.
   if (!codexMode && lockHeldElsewhere('index-worker-lock.sqlite')) {
@@ -5630,6 +5704,10 @@ let housekeepingAgain = false;
 // (or any idle moment) runs the pass. Codex keeps its frozen behaviour (no waiting).
 const HOUSEKEEPING_ACTIVITY_FILE = 'housekeeping-activity';
 const HOUSEKEEPING_PENDING_FILE = 'housekeeping-pending';
+// Part 46 (ChatGPT): an empty file a server touches while it waits to run a pass (for the quiet spell or for the lock). While it is recent, a live
+// server will tidy and the catch-up worker leaves the pass to it; once it goes quiet (the server was closed), the worker runs the pass itself.
+const HOUSEKEEPING_WAITER_FILE = 'housekeeping-waiter';
+const housekeepingWaiterQuietMs = () => Math.max(3 * lockPollMs(), 2 * Math.min(15000, Math.max(100, Math.round(housekeepingIdleMs() / 10)))) + 1000;
 const housekeepingIdleMs = () => Number(testHook('DATABRAIN_TEST_HOUSEKEEPING_IDLE_MS')) || 300000;
 let lastActivityTouch = 0;
 function touchEmptyFile(name) {
@@ -5651,7 +5729,7 @@ const emptyFileMs = name => { try { return statSync(path.join(stateDir, name)).m
 let housekeepingWaiting = false;
 const housekeepingBusy = () => callsInFlight > 0 || Date.now() - emptyFileMs(HOUSEKEEPING_ACTIVITY_FILE) < housekeepingIdleMs();
 function scheduleHousekeeping() {
-  if (cloudWorkerMode) { touchEmptyFile(HOUSEKEEPING_PENDING_FILE); return; }   // the worker leaves the note; the next DataBrain server tidies after a quiet spell
+  if (cloudWorkerMode || catchupWorkerMode) { touchEmptyFile(HOUSEKEEPING_PENDING_FILE); return; }   // the worker leaves the note; the catch-up worker tidies after a quiet spell
   if (housekeepingJob?.status === 'running') { housekeepingAgain = true; if (!codexMode) touchEmptyFile(HOUSEKEEPING_PENDING_FILE); return; }
   const requestedAt = Date.now();
   if (codexMode || !stateDir) { startHousekeepingJob(requestedAt); return; }
@@ -5662,6 +5740,7 @@ function scheduleHousekeeping() {
   const logJob = { kind: 'index housekeeping', id: randomUUID() };
   let postponed = false;
   const tick = () => {
+    if (chatgptMode) touchEmptyFile(HOUSEKEEPING_WAITER_FILE);   // part 46: a live server is on it; the catch-up worker leaves the pass to it
     if (housekeepingBusy()) {
       if (!postponed) { logStage(logJob, 'housekeeping-postponed', Date.now(), `waits until ${housekeepingIdleMs() >= 10000 ? `${Math.round(housekeepingIdleMs() / 1000)} s` : `${housekeepingIdleMs()} ms`} pass without a tool call`); postponed = true; }
       setTimeout(tick, Math.min(15000, Math.max(100, Math.round(housekeepingIdleMs() / 10)))).unref?.();
@@ -5676,7 +5755,10 @@ function startHousekeepingJob(requestedAt) {
   housekeepingJob = startJob('index housekeeping', async current => {
     current.lowPriority = true;
     const lockJob = {};
-    await acquireLockWaiting(lockJob, 'housekeeping-lock.sqlite', current, 'Waiting for another DataBrain client to finish tidying the index.');
+    const waiter = chatgptMode && !catchupWorkerMode ? setInterval(() => touchEmptyFile(HOUSEKEEPING_WAITER_FILE), Math.max(50, Math.round(lockPollMs() / 2))) : null;   // part 46
+    if (waiter) touchEmptyFile(HOUSEKEEPING_WAITER_FILE);
+    try { await acquireLockWaiting(lockJob, 'housekeeping-lock.sqlite', current, 'Waiting for another DataBrain client to finish tidying the index.'); }
+    finally { if (waiter) clearInterval(waiter); }
     try {
       if (lastHousekeepingPassStarted() >= requestedAt) {
         logStage(current, 'housekeeping-skipped', Date.now(), 'a pass that started after this one was requested has already finished');
@@ -6245,7 +6327,13 @@ async function verifyInstall() {
     const tidyWaiting = !codexMode && Boolean(stateDir) && existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE)) && Boolean(indexRow) && Boolean(inventory) &&
       Number(indexRow[1]) === rows.length && Number(indexRow[2]) === 0 && Number(indexRow[3]) === 0 && Number(indexRow[4]) === 0 && Number(inventory[1]) < rows.length;
     const healthState = (!reconciled && !tidyWaiting) || !databaseHealthy || !freshnessCurrent ? 'FAIL' : (hasInventoryExceptions || !reconciled) ? 'PARTIAL' : 'PASS';
-    mark(healthState, 'Selected-source health',
+    // Part 46 (ChatGPT): files newer than the index, with nothing else wrong (search database healthy, no unsafe or out-of-scope rows), is the index
+    // catching up, not a broken install. The catch-up worker is started here if none runs, so the sentence is true.
+    const fresh = health.match(/Source freshness: stale: (\d+) added, (\d+) deleted, (\d+) changed, (\d+) without baseline\./);
+    const catchingUp = chatgptMode && healthState === 'FAIL' && fresh && databaseHealthy && indexRow && Number(indexRow[1]) === rows.length &&
+      Number(indexRow[3]) === 0 && Number(indexRow[4]) === 0 && (await launchCatchupWorker('install check').catch(() => false) || lockHeldElsewhere(CATCHUP_WORKER_LOCK));
+    if (catchingUp) mark('PARTIAL', 'Selected-source health', `catching up: ${fresh.slice(1).reduce((sum, count) => sum + Number(count), 0)} new or changed files are being added (DataBrain started this itself)`);
+    else mark(healthState, 'Selected-source health',
       `${roots.length} approved folder(s), ${rows.length} indexed record(s); inventory ${reconciled ? 'reconciled' : tidyWaiting ? 'is catching up (it is redrawn when DataBrain is idle)' : 'has gaps'}, exceptions unsupported ${inventory?.[3] ?? '?'}, unreadable ${inventory?.[4] ?? '?'}, cloud placeholders ${inventory?.[5] ?? '?'}, empty ${inventory?.[6] ?? '?'}, traversal errors ${inventory?.[7] ?? '?'}; search database ${databaseHealthy ? 'healthy' : 'unhealthy'}, freshness ${freshnessCurrent ? 'current' : 'stale or unavailable'}`);
 
     for (const [checkState, label, detail] of await localReadinessChecks(state, rows)) mark(checkState, label, detail);
@@ -7171,6 +7259,9 @@ if (indexWorkerMode) {
   await runIndexWorker();
 } else if (cloudWorkerMode) {
   await runCloudWorker();
+} else if (catchupWorkerMode) {
+  await runCatchupWorker();
+  process.exit(0);
 } else {
   // Nobody has to chat for setup to finish: a few seconds after the app starts the extension, resume a dead indexing job, apply a
   // queued folder change and finish labelling (the same pass every tool call also triggers).
@@ -7181,6 +7272,7 @@ if (indexWorkerMode) {
   startPendingNoteDrain();
   if (!codexMode && stateDir && existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE))) setTimeout(scheduleHousekeeping, housekeepingIdleMs()).unref();   // Part 28: a pass that was waiting when the last server ended runs after one quiet spell (a start is not a quiet moment)
   startPrivacyRecheckIfNeeded();   // after an upgrade with newer privacy rules: screen everything now, not at the first question
+  if (chatgptMode) catchUpAtStart().catch(() => {});   // part 46: changes made while no chat was open are added by a worker that outlives this server
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, stopAllGroups);
   // An idle old server (nobody is calling it) must leave too: look every few seconds, and also when a job or call ends.
   if (loadedBuildId) setInterval(() => { bundleReplaced().then(() => retireIfIdle(), () => {}); }, Number(testHook('DATABRAIN_TEST_STALE_CHECK_MS')) || 5000).unref();

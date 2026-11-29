@@ -1,6 +1,7 @@
 // Part 25 F: index housekeeping (room pages + file inventory, one pass 87-292 s on Mel's brain) is not repeated when another pass that STARTED after
 // this one was requested has already finished. Two DataBrain processes share one brain; each indexes a change and asks for housekeeping while a third
 // party holds the housekeeping lock; when it is released one pass runs and the other process logs the skip. Fake HOME, invented files.
+// Part 46: the ChatGPT catch-up worker is switched off here (test only): it is a third process that may index B's change itself, which this two-process premise excludes.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -21,7 +22,7 @@ await fs.writeFile(path.join(realDocs, 'plain.md'), '# Plain\nhkplainmarker an o
 const dataHome = path.join(home, 'DataBrain');
 const children = [];
 function start() {
-  const child = spawn(process.execPath, [serverScript, ...(chatgpt ? ['--databrain-client', 'chatgpt'] : ['--databrain-source-roots', realDocs])], { env: { ...process.env, DATABRAIN_TEST_HOUSEKEEPING_IDLE_MS: '300', HOME: home, DATABRAIN_FRESHNESS_CHECK_MS: '100', DATABRAIN_TEST_LOCK_POLL_MS: '200' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [serverScript, ...(chatgpt ? ['--databrain-client', 'chatgpt'] : ['--databrain-source-roots', realDocs])], { env: { ...process.env, DATABRAIN_TEST_HOUSEKEEPING_IDLE_MS: '300', DATABRAIN_TEST_NO_CATCHUP_WORKER: '1', HOME: home, DATABRAIN_FRESHNESS_CHECK_MS: '100', DATABRAIN_TEST_LOCK_POLL_MS: '200' }, stdio: ['pipe', 'pipe', 'pipe'] });
   children.push(child);
   const waiting = new Map(); let n = 0;
   readline.createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); waiting.get(m.id)?.(m); });
