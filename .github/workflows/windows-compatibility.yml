@@ -12,9 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the update test starts from an old version
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y ripgrep sqlite3
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep sqlite3 jq
       - run: python -m unittest discover -s tests -v
         working-directory: Downloads/Windows/Terminal version (recommended)

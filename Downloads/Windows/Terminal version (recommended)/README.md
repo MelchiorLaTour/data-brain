@@ -29,6 +29,33 @@ Your notes can stay in Windows folders: Ubuntu sees `C:\Users\you\Documents`
 as `/mnt/c/Users/you/Documents`. Keep DataBrain itself and its `moc/` search
 data inside Ubuntu, as in step 3.
 
+## Update an older copy
+
+Works from any earlier version, including copies from before the `Downloads`
+folder existed. Your index carries over (nothing is re-indexed), your own edits
+(folders in `canon.sh`, room names in `label-by-path.sh`, anything else you
+changed) are kept, and the startup hook is repointed, in Ubuntu and in Windows'
+own Claude settings. If anything fails, the copy is left exactly as it was.
+
+In Ubuntu, from your DataBrain folder (for example `~/data-brain`):
+
+```bash
+git fetch origin
+git show "origin/main:Downloads/Windows/Terminal version (recommended)/update-wsl.sh" > /tmp/databrain-update.sh
+bash /tmp/databrain-update.sh
+```
+
+It ends with a short report. **If you are an AI running this for someone:**
+read the report and:
+
+- **Under "AI instructions that still use old paths":** edit each listed line in
+  your own instruction file to the new paths printed under it. The engine
+  scripts no longer need `windows/shims`.
+- **Under "NEEDS A LOOK":** fix each item, and remove any `.yours` file once its
+  edits are in the real file.
+- **If it says "UPDATE STOPPED":** nothing changed. Tell the person what git
+  said.
+
 ## Daily use
 
 From this folder, `bash data-brain-wsl.sh fts "project notes" 5`, or call the
