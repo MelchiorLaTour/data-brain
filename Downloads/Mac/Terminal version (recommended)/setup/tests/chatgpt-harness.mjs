@@ -9,9 +9,10 @@ import { serverScript, sleep, until } from './mcp-harness-0138.mjs';
 export { fakeHome, here, initialize, sleep, until } from './mcp-harness-0138.mjs';
 
 // extraArgs: for the "same questions in both hosts" test, pass ['--databrain-client', 'claude', '--databrain-source-roots', ...roots].
-export function startChatgpt({ home, env = {}, nodeArgs = [], extraArgs = null, script = process.env.DATABRAIN_SERVER || serverScript, node = process.execPath }) {
+// detached: the server gets its own process group, so a test can kill the whole group the way an app may close it.
+export function startChatgpt({ home, env = {}, nodeArgs = [], extraArgs = null, script = process.env.DATABRAIN_SERVER || serverScript, node = process.execPath, detached = false }) {
   const args = [...nodeArgs, script, ...(extraArgs || ['--databrain-client', 'chatgpt'])];
-  const child = spawn(node, args, { env: { ...process.env, HOME: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(node, args, { env: { ...process.env, HOME: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'], detached });
   let stderr = '';
   child.stderr.on('data', chunk => { stderr += chunk; });
   const waiting = new Map(); let n = 0;
