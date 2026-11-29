@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeHome, startChatgpt, until, writeNotes } from './chatgpt-harness.mjs';
+// part 45e: GitHub is a local stub (github-stub.mjs, no release published), so the install check never asks the real GitHub
+const githubStub = fileURLToPath(new URL('./github-stub.mjs', import.meta.url));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const scratchTgz = path.join(os.homedir(), 'Claude/databrain_public_release/scratch/node-official/dl/node.tgz');
@@ -37,7 +39,7 @@ const startFromConfig = () => {
   const command = config.match(/^command = "(.*)"$/m)[1];
   const args = JSON.parse(config.match(/^args = (\[.*\])$/m)[1]);
   // Part 41: the ChatGPT app's app-server sets this and config.toml forwards it; without it DataBrain stands down (Codex in Terminal).
-  return startChatgpt({ home, env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' }, script: args[0], node: command, extraArgs: args.slice(1) });
+  return startChatgpt({ home, nodeArgs: ['--import', githubStub], env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' }, script: args[0], node: command, extraArgs: args.slice(1) });
 };
 const ready = (server, label) => until(async () => {
   const status = await server.tool('databrain_setup_status');
@@ -92,6 +94,7 @@ try {
   await until(async () => (await server.tool('databrain_setup_status')).includes('DataBrain is ready'), 'ready again after the note', 120000);
   const verify = await server.tool('databrain_verify_install');
   assert(!/^FAIL:/m.test(verify), `verify has no FAIL:\n${verify}`);
+  assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.1 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
   assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.1/.test(verify), verify);
   const repaired = await server.tool('databrain_repair');
   assert(!/error|failed/i.test(repaired.split('\n')[0]), repaired);
