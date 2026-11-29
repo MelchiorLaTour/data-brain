@@ -1,5 +1,5 @@
 // Part 20 B (0.2.1): the installer adds ~/.agents/skills/databrain-save-note/SKILL.md (ChatGPT build only); it never overwrites a folder of that name that DataBrain did
-// not create; reinstalling replaces only that folder and is idempotent; "Uninstall DataBrain for ChatGPT" removes the skill, DataBrain's own settings entry and this
+// not create; reinstalling replaces only that folder and is idempotent; "Uninstaller - DataBrain ChatGPT MCP" removes the skill, DataBrain's own settings entry and this
 // version's copy and nothing else. Real built zip, fake HOME, invented data. Never touches the real ~/.agents, ~/.codex or home.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -16,22 +16,22 @@ const work = await fs.mkdtemp(path.join(os.tmpdir(), 'databrain-skill-test.'));
 const out = path.join(work, 'out');
 const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], { env: { ...process.env, DATABRAIN_PACKAGING_OUT_DIR: out, ...(process.env.DATABRAIN_NODE_TGZ || !existsSync(scratchTgz) ? {} : { DATABRAIN_NODE_TGZ: scratchTgz }) }, encoding: 'utf8' });
 assert.equal(build.status, 0, `build failed: ${build.stdout}\n${build.stderr}`);
-const zip = path.join(out, 'DataBrain-ChatGPT-Installer-0.2.1.zip');
+const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.1.zip');
 async function unpack(label) {
   const folder = path.join(work, `unpacked-${label}`); await fs.mkdir(folder);
   execFileSync('ditto', ['-x', '-k', zip, folder]);
-  return path.join(folder, 'DataBrain-ChatGPT-Installer-0.2.1');
+  return path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.1');
 }
 const runIn = (top, name, home) => spawnSync(path.join(top, name), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const install = (top, home) => runIn(top, 'Install DataBrain for ChatGPT.command', home);
-const uninstall = (top, home) => runIn(top, 'Uninstall DataBrain for ChatGPT.command', home);
+const install = (top, home) => runIn(top, 'Installer - DataBrain ChatGPT MCP.command', home);
+const uninstall = (top, home) => runIn(top, 'Uninstaller - DataBrain ChatGPT MCP.command', home);
 const SOURCE = readFileSync(path.join(root, 'setup/chatgpt/skills/databrain-save-note/SKILL.md'), 'utf8');
 const skillDir = home => path.join(home, '.agents/skills/databrain-save-note');
 const listAgents = async home => { const found = []; const walk = async d => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name); found.push(path.relative(home, p)); if (e.isDirectory()) await walk(p); } }; await walk(path.join(home, '.agents')); return found.sort(); };
 
 try {
   const top = await unpack('a');
-  assert(existsSync(path.join(top, 'Uninstall DataBrain for ChatGPT.command')), 'the package carries the uninstaller next to the installer');
+  assert(existsSync(path.join(top, 'Uninstaller - DataBrain ChatGPT MCP.command')), 'the package carries the uninstaller next to the installer');
 
   // 1. fresh install: the skill is there with the shipped text, nothing else is in ~/.agents, the output says so in one plain line
   const fresh = await fakeHome('skill-fresh');
@@ -39,7 +39,7 @@ try {
   assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
   assert.equal(readFileSync(path.join(skillDir(fresh.home), 'SKILL.md'), 'utf8'), SOURCE, 'the installed SKILL.md is the shipped text');
   assert.deepEqual(await listAgents(fresh.home), ['.agents/skills', '.agents/skills/databrain-save-note', '.agents/skills/databrain-save-note/SKILL.md'], 'only the skill appeared in ~/.agents (no staging leftovers)');
-  assert(/Skill:\s+added ~\/\.agents\/skills\/databrain-save-note \(it tells ChatGPT to save notes through DataBrain; "Uninstall DataBrain for ChatGPT" removes it\)/.test(first.stdout), `the installer says in one line that the skill was added and where:\n${first.stdout}`);
+  assert(/Skill:\s+added ~\/\.agents\/skills\/databrain-save-note \(it tells ChatGPT to save notes through DataBrain; "Uninstaller - DataBrain ChatGPT MCP" removes it\)/.test(first.stdout), `the installer says in one line that the skill was added and where:\n${first.stdout}`);
   assert((d => d && d[1].length <= 120 && /^Save a note/.test(d[1]) && /"save a note"/.test(d[1]) && /"remember this"/.test(d[1]) && /"write this down"/.test(d[1]))(SOURCE.match(/^---\nname: databrain-save-note\ndescription: (.*)\n---/)) && /databrain_capture/.test(SOURCE) && /Saved to:/.test(SOURCE) && /where to save/i.test(SOURCE), 'the skill names its triggers, asks where, calls databrain_capture and reports the place');
 
   // 2. reinstall: our skill (even edited, marker kept) is replaced by the shipped text; running again changes nothing

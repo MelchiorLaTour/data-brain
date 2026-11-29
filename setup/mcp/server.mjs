@@ -6173,7 +6173,9 @@ async function verifyInstall() {
       `${manifest.display_name} ${manifest.version}; packaged files match their embedded digest; ${build.engine_repository} @ ${build.engine_revision.slice(0, 12)}; build tree ${build.source_tree || 'unknown'}`);
     }
   } catch (error) {
-    mark('BLOCKED', 'Package identity', error.message || 'Bundled version and integrity metadata could not be verified.');
+    // Part 45b: on ChatGPT, installed files that were checked and do not match their build record are a FAIL, not a check that could not run.
+    const checkedAndWrong = chatgptMode && /does not match its embedded payload digest/.test(error.message || '');
+    mark(checkedAndWrong ? 'FAIL' : 'BLOCKED', 'Package identity', error.message || 'Bundled version and integrity metadata could not be verified.');
   }
 
   if (packageIdentity) {
@@ -6186,10 +6188,14 @@ async function verifyInstall() {
   const installedVersion = packageIdentity?.packageInfo?.version || packageIdentity?.manifest?.version || 'unknown';
   const rootLabel = codexMode ? 'package root' : 'bundle root';
   mark('PASS', 'Active DataBrain process', `This tool call confirms the DataBrain MCP process is serving the current conversation; ${rootLabel} ${JSON.stringify(engine)}; loaded version ${installedVersion}; engine revision ${packageIdentity?.build.engine_revision.slice(0, 12) || 'unverified'}.`);
-  mark('BLOCKED', codexMode ? 'Original ZIP archive provenance' : 'Original MCPB archive provenance', codexMode
+  // Part 45b: on ChatGPT the downloaded zip leaves no receipt to check, so this is a plain fact line, not a check (the installed files are checked above).
+  if (chatgptMode) lines.push("Download check: can't be checked from here. ChatGPT keeps no receipt of the downloaded zip; the installed files are checked against their build record above.");
+  else mark('BLOCKED', codexMode ? 'Original ZIP archive provenance' : 'Original MCPB archive provenance', codexMode
     ? 'The active MCP process does not retain a trusted receipt for the downloaded ZIP bytes or install source; the exact unpacked app payload is checked locally and compared with the versioned GitHub build record when reachable.'
     : 'Claude Desktop exposes the unpacked extension, not a trusted receipt for the downloaded .mcpb checksum or install source. The loaded payload digest is checked separately against the GitHub release build record when reachable.');
-  mark('BLOCKED', 'Desktop install record and restart', codexMode
+  // Part 45: on ChatGPT this is a plain fact line, not a check: nothing can be checked here, so it does not make a healthy install PARTIAL.
+  if (chatgptMode) lines.push("Restart check: can't be checked from here. DataBrain cannot see ChatGPT's own settings; a new chat after a restart shows it is still on.");
+  else mark('BLOCKED', 'Desktop install record and restart', codexMode
     ? 'The active process cannot inspect ChatGPT desktop registration, enabled state, install path/version outside this process, restart persistence, or fresh-chat availability. Confirm MCP settings and test a fresh conversation.'
     : 'The active process cannot inspect Claude Desktop registration, enabled state, installed path/version, restart persistence, or fresh-chat availability.');
 

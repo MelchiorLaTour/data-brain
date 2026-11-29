@@ -18,11 +18,11 @@ const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], {
   env: { ...process.env, DATABRAIN_PACKAGING_OUT_DIR: path.join(work, 'out'), ...(process.env.DATABRAIN_NODE_TGZ || !existsSync(scratchTgz) ? {} : { DATABRAIN_NODE_TGZ: scratchTgz }) }, encoding: 'utf8',
 });
 assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
-const zip = path.join(work, 'out/DataBrain-ChatGPT-Installer-0.2.1.zip');
+const zip = path.join(work, 'out/DataBrain-ChatGPT-MCP-0.2.1.zip');
 execFileSync('xattr', ['-w', 'com.apple.quarantine', `0083;${Math.floor(Date.now() / 1000).toString(16)};Safari;`, zip]);
 await fs.mkdir(path.join(work, 'unpacked'));
 execFileSync('ditto', ['-x', '-k', zip, path.join(work, 'unpacked')]);
-const top = path.join(work, 'unpacked/DataBrain-ChatGPT-Installer-0.2.1');
+const top = path.join(work, 'unpacked/DataBrain-ChatGPT-MCP-0.2.1');
 execFileSync('xattr', ['-wr', 'com.apple.quarantine', '0083;6ae7cc02;Safari;', top]);
 
 const { temp, home, dataHome, statePath } = await fakeHome('journey');
@@ -30,13 +30,14 @@ await writeNotes(path.join(home, 'Desktop'), { 'Garden.md': '# Garden plan\nTrel
 await writeNotes(path.join(home, 'Documents'), { 'Trip.md': '# Trip to Brettamoor\nThe train leaves Thursday 08:12 from platform 6. journeymarker\n' });
 await writeNotes(path.join(home, 'Downloads'), { 'Kettle.md': '# Kettle manual\nDescale the kettle every month with citric acid. journeymarker\n' });
 const env = { DATABRAIN_TEST_CONSENT: 'ask' };
-const install = () => spawnSync(path.join(top, 'Install DataBrain for ChatGPT.command'), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const install = () => spawnSync(path.join(top, 'Installer - DataBrain ChatGPT MCP.command'), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 // the server as ChatGPT would start it: command and args taken from config.toml
 const startFromConfig = () => {
   const config = readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
   const command = config.match(/^command = "(.*)"$/m)[1];
   const args = JSON.parse(config.match(/^args = (\[.*\])$/m)[1]);
-  return startChatgpt({ home, env, script: args[0], node: command, extraArgs: args.slice(1) });
+  // Part 41: the ChatGPT app's app-server sets this and config.toml forwards it; without it DataBrain stands down (Codex in Terminal).
+  return startChatgpt({ home, env: { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'Codex' }, script: args[0], node: command, extraArgs: args.slice(1) });
 };
 const ready = (server, label) => until(async () => {
   const status = await server.tool('databrain_setup_status');

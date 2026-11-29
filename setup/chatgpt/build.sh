@@ -1,6 +1,8 @@
 #!/bin/bash
-# Build the DataBrain for ChatGPT installer: DataBrain-ChatGPT-Installer-<version>.zip, its sha256 and a buildinfo.
-# One zip holds "Install DataBrain for ChatGPT.command" and everything it installs (engine + the official Node), so nothing else is downloaded.
+# Build the DataBrain ChatGPT MCP installer: DataBrain-ChatGPT-MCP-<version>.zip, its sha256 and a buildinfo.
+# One zip holds "Installer - DataBrain ChatGPT MCP.command" and everything it installs (engine + the official Node), so nothing else is downloaded.
+# Part 45: the unzipped folder shows exactly 3 items, each name starting with the word the user needs (Finder cuts long names in the middle):
+# the Installer, the folder "payload" (with its checksum list PAYLOAD.sha256 inside; Mel kept that name), and the Uninstaller.
 #
 #   DATABRAIN_NODE_TGZ            optional: a local copy of the official Node tarball (default: downloaded from nodejs.org)
 #   DATABRAIN_PACKAGING_OUT_DIR   where the zip goes (default: ~/Downloads)
@@ -8,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION="$(tr -d '[:space:]' < "$ROOT/setup/chatgpt/VERSION")"
-NAME="DataBrain-ChatGPT-Installer-$VERSION"
+NAME="DataBrain-ChatGPT-MCP-$VERSION"
 OUT_DIR="${DATABRAIN_PACKAGING_OUT_DIR:-$HOME/Downloads}"
 OUT="$OUT_DIR/$NAME.zip"
 BUILDINFO_OUT="$OUT_DIR/$NAME.buildinfo.txt"
@@ -71,12 +73,13 @@ if [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]; then tre
 printf 'engine_repository=%s\nengine_revision=%s\nsource_tree=%s\nsource_sha256=%s\npackage_kind=chatgpt\npackage_version=%s\narchitecture=darwin-arm64\nruntime_version=%s\n' \
   "$engine_repository" "$engine_revision" "$tree_status" "$source_digest" "$VERSION" "$NODE_VERSION" > "$PAYLOAD/BUILDINFO.txt"
 
-# The installer checks every file against this list before it changes anything.
-(cd "$PAYLOAD" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r file; do shasum -a 256 "$file"; done) > "$TOP/PAYLOAD.sha256"
-cp "$ROOT/setup/chatgpt/Install DataBrain for ChatGPT.command" "$TOP/Install DataBrain for ChatGPT.command"
-chmod 755 "$TOP/Install DataBrain for ChatGPT.command"
-cp "$ROOT/setup/chatgpt/Uninstall DataBrain for ChatGPT.command" "$TOP/Uninstall DataBrain for ChatGPT.command"
-chmod 755 "$TOP/Uninstall DataBrain for ChatGPT.command"
+# The installer checks every file against this list before it changes anything. The list sits inside the folder it lists and does not list itself.
+(cd "$PAYLOAD" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r file; do shasum -a 256 "$file"; done) > "$WORK/PAYLOAD.sha256"
+mv "$WORK/PAYLOAD.sha256" "$PAYLOAD/PAYLOAD.sha256"
+cp "$ROOT/setup/chatgpt/Installer - DataBrain ChatGPT MCP.command" "$TOP/Installer - DataBrain ChatGPT MCP.command"
+chmod 755 "$TOP/Installer - DataBrain ChatGPT MCP.command"
+cp "$ROOT/setup/chatgpt/Uninstaller - DataBrain ChatGPT MCP.command" "$TOP/Uninstaller - DataBrain ChatGPT MCP.command"
+chmod 755 "$TOP/Uninstaller - DataBrain ChatGPT MCP.command"
 
 mkdir -p "$OUT_DIR"
 cp "$PAYLOAD/BUILDINFO.txt" "$BUILDINFO_OUT"

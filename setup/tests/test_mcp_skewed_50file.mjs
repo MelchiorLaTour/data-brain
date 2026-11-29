@@ -238,12 +238,12 @@ try {
     ? /PASS: Active DataBrain process — This tool call confirms the DataBrain MCP process is serving the current conversation; package root ".+"; loaded version 0\.1\.0; engine revision [0-9a-f]{12}\./
     : /PASS: Active DataBrain process — This tool call confirms the DataBrain MCP process is serving the current conversation; bundle root ".+"; loaded version \d+\.\d+\.\d+; engine revision [0-9a-f]{12}\./);
   assert.match(installAudit, chatgpt
-    ? /BLOCKED: Original package provenance — ChatGPT exposes the unpacked plugin/
+    ? /^Download check: can't be checked from here\./m   // part 45b: a plain fact line on ChatGPT, not a BLOCKED check
     : launcher
     ? /BLOCKED: Original ZIP archive provenance — The active MCP process/
     : /BLOCKED: Original MCPB archive provenance — Claude Desktop exposes the unpacked extension/);
   assert.match(installAudit, chatgpt
-    ? /BLOCKED: Desktop install record and restart — The active process cannot inspect ChatGPT registration/
+    ? /^Restart check: can't be checked from here\./m   // part 45: a plain fact line on ChatGPT, not a BLOCKED check
     : /BLOCKED: Desktop install record and restart/);
   assert.match(installAudit, launcher
     ? /audits the running package against the GitHub release build record for its exact manifest version, including prereleases/

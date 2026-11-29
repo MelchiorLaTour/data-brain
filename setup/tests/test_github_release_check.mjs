@@ -146,7 +146,7 @@ assert.equal(codexArchitectureMismatch.state, 'BLOCKED');
 // The ChatGPT installer package: its own tag assets, the same source checks, and a record that must say it is a ChatGPT package.
 const gptManifest = { name: 'databrain', version: '0.2.1' };
 const gptBuild = { ...build, package_kind: 'chatgpt', package_version: '0.2.1', architecture: 'darwin-arm64', runtime_version: '24.22.2' };
-const gptStem = 'DataBrain-ChatGPT-Installer-0.2.1';
+const gptStem = 'DataBrain-ChatGPT-MCP-0.2.1';
 const gptAssetUrl = name => `https://github.com/MelchiorLaTour/data-brain/releases/download/v0.2.1/${name}`;
 const gptAssets = [`${gptStem}.zip`, `${gptStem}.zip.sha256`, `${gptStem}.buildinfo.txt`].map(name => ({ name, browser_download_url: gptAssetUrl(name) }));
 const gptInfo = Object.entries(gptBuild).map(([key, value]) => `${key}=${value}`).join('\n');

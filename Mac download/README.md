@@ -3,7 +3,7 @@
 Open the folder for the app you use:
 
 - **[Claude app](Claude%20app)** (available)
-- **[ChatGPT app](ChatGPT%20app)** (pre-release)
+- **[ChatGPT app](ChatGPT%20app)**: DataBrain ChatGPT MCP
 
 For the ChatGPT app: Your files stay on your Mac. DataBrain has no cloud server and stores nothing of yours. On ChatGPT, only the query and the snippets needed to answer it are sent to OpenAI's model.
 

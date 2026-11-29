@@ -41,13 +41,13 @@ To remove DataBrain: **Claude → Settings… → Extensions**, then on the **Da
 
 Files kept in iCloud, OneDrive, Google Drive and Dropbox have not been tested yet. The terminal route for Claude Code is in [INSTALL.md](INSTALL.md); test status is in the [acceptance ledger](setup/ACCEPTANCE.md).
 
-## Download for the ChatGPT app (macOS, pre-release)
+## Download for the ChatGPT app: DataBrain ChatGPT MCP (Mac)
 
-Needs the ChatGPT desktop app with a Plus plan or higher, on a Mac with an Apple chip. Not yet tested start to finish in the ChatGPT app.
+Needs the ChatGPT desktop app with a Plus plan or higher, on a Mac with an Apple chip.
 
 1. Turn off **Improve the model for everyone** (ChatGPT → Settings… → Data controls). We recommend it: consumer ChatGPT plans train on chats by default, and the passages DataBrain returns to answer you become part of your chat. DataBrain does not change this setting itself.
-2. Download **DataBrain-ChatGPT-Installer-0.2.1.zip**: on GitHub open the **data-brain** page, then the **Mac download** folder, then **ChatGPT app**, and click the **download link in the heading** ("Click here to download ..."). Clicking the file name in the list only opens a preview page. Direct link: [DataBrain-ChatGPT-Installer-0.2.1.zip](https://github.com/MelchiorLaTour/data-brain/raw/main/Mac%20download/ChatGPT%20app/DataBrain-ChatGPT-Installer-0.2.1.zip).
-3. Open it and double-click **Install DataBrain for ChatGPT**. Your Mac blocks it once because it is not signed with a paid Apple certificate: open **System Settings → Privacy & Security**, click **Open Anyway**, and confirm.
+2. Download **DataBrain-ChatGPT-MCP-0.2.1.zip**: on GitHub open the **data-brain** page, then the **Mac download** folder, then **ChatGPT app**, and click the **download link in the heading** ("Click here to download ..."). Clicking the file name in the list only opens a preview page. Direct link: [DataBrain-ChatGPT-MCP-0.2.1.zip](https://github.com/MelchiorLaTour/data-brain/raw/main/Mac%20download/ChatGPT%20app/DataBrain-ChatGPT-MCP-0.2.1.zip).
+3. Open it and double-click **Installer**. Your Mac blocks it once because it is not signed with a paid Apple certificate: open **System Settings → Privacy & Security**, click **Open Anyway**, and confirm.
 4. Restart ChatGPT, then type **Set up my DataBrain**. A box in the chat lets you tick the folders to read; your click on **Accept** is your yes.
 
 Your files stay on your Mac. DataBrain has no cloud server and stores nothing of yours. On ChatGPT, only the query and the snippets needed to answer it are sent to OpenAI's model.

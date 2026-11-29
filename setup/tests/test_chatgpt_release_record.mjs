@@ -13,7 +13,7 @@ const parse = text => Object.fromEntries(text.split('\n').filter(Boolean).map(l 
 const build = parse(record);
 const version = build.package_version;
 const tag = `v${version}`;
-const stem = `DataBrain-ChatGPT-Installer-${version}`;
+const stem = `DataBrain-ChatGPT-MCP-${version}`;
 const names = [`${stem}.zip`, `${stem}.zip.sha256`, `${stem}.buildinfo.txt`];
 const base = `https://github.com/MelchiorLaTour/data-brain/releases/download/${tag}/`;
 const sha = build.engine_revision;
