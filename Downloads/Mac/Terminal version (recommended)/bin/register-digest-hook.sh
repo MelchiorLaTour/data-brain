@@ -16,7 +16,6 @@ REPAIR_ONLY=0
 SETTINGS="${1:-$HOME/.claude/settings.json}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIGEST="$ROOT/bin/brain-digest.sh"
-# Double quotes, not single: they also hold when Windows runs the hook through cmd.exe or Git Bash.
 QUOTED="\"$DIGEST\""
 HOOKCMD="bash $QUOTED"
 # Windows WSL 2 can take ~6s to boot on a cold start, so the hook needs longer there.
@@ -28,6 +27,7 @@ if [ ! -f "$SETTINGS" ]; then
   echo "no settings.json at $SETTINGS" >&2; exit 1
 fi
 command -v jq >/dev/null || { echo "jq not found" >&2; exit 1; }
+jq empty "$SETTINGS" 2>/dev/null || { echo "$SETTINGS is not valid JSON, left unchanged." >&2; exit 1; }
 
 # The script a digest hook command runs: the text after "bash " up to brain-digest.sh, unquoted.
 digest_path() {
@@ -36,15 +36,31 @@ digest_path() {
   printf '%s' "${r#[\"\']}"
 }
 
+# A hook Windows runs through wsl.exe passes two command lines (Windows, then Linux), and wsl.exe
+# can drop quotes on the way. So it gets a path with no spaces or quotes at all: each folder
+# name with a space or bracket is cut there and ends in *, which Linux expands back to this
+# exact path. Used only if the pattern matches this one path; otherwise the quoted form.
+wsl_path() {
+  local parts part out="" m
+  IFS=/ read -ra parts <<< "${DIGEST#/}"
+  for part in "${parts[@]}"; do
+    case "$part" in *[[:space:]\(\)\"\'\$\`\&\;\|\<\>]*) part="${part%%[[:space:]()\"\'\$\`&;|<>]*}*" ;; esac
+    out="$out/$part"
+  done
+  m=( $out )
+  if [ "${#m[@]}" = 1 ] && [ "${m[0]}" = "$DIGEST" ]; then printf '%s' "$out"; else printf '%s' "$QUOTED"; fi
+}
+
 found=0 fixes='{}'
 while IFS= read -r cmd; do
   found=1
-  [[ "$cmd" == *"$QUOTED"* ]] && continue
+  pre="${cmd%%bash *}"
+  case "$pre" in *wsl*) want="bash $(wsl_path)" ;; *) want="$HOOKCMD" ;; esac
+  [[ "$cmd" == *"$want"* ]] && continue
   path="$(digest_path "$cmd")"
   if [ "$path" = "$DIGEST" ] || [ ! -f "$path" ]; then
     post="${cmd#*brain-digest.sh}"
-    new="${cmd%%bash *}$HOOKCMD${post#[\"\']}"
-    fixes="$(jq -n --argjson m "$fixes" --arg k "$cmd" --arg v "$new" '$m + {($k): $v}')"
+    fixes="$(jq -n --argjson m "$fixes" --arg k "$cmd" --arg v "$pre$want${post#[\"\']}" '$m + {($k): $v}')"
   fi
 done < <(jq -r '.. | objects | .command? // empty | strings | select(test("brain-digest\\.sh"))' "$SETTINGS")
 
@@ -58,9 +74,11 @@ fi
 cp "$SETTINGS" "$SETTINGS.bak-graft3"
 tmp="$(mktemp)"
 if [ "$found" = 1 ]; then
+  # wsl.exe hooks always get at least 30s: their WSL may be cold.
   jq --argjson m "$fixes" --argjson t "$TIMEOUT" \
     'walk(if type == "object" and (.command | type) == "string" and $m[.command] != null
-          then .timeout = ([.timeout // 0, $t] | max) | .command = $m[.command] else . end)' \
+          then .timeout = ([.timeout // 0, $t, (if (.command | test("wsl")) then 30 else 0 end)] | max)
+               | .command = $m[.command] else . end)' \
     "$SETTINGS" > "$tmp"
   done_msg="repointed the digest hook to $DIGEST."
 else
@@ -70,9 +88,11 @@ else
   done_msg="registered."
 fi
 
-# sanity: valid JSON + the hook is actually present, else keep the original untouched
-if jq -e --arg q "$QUOTED" '[.. | objects | .command? // empty | strings | select(contains($q))] | length > 0' "$tmp" >/dev/null; then
-  mv "$tmp" "$SETTINGS"
+# sanity: valid JSON + every new hook command is present, else keep the original untouched
+if jq -e --argjson m "$fixes" --arg add "$HOOKCMD" \
+     '[.. | objects | .command? // empty | strings] as $c
+      | (if $m == {} then [$add] else [$m[]] end) | all(. as $w | $c | index($w))' "$tmp" >/dev/null; then
+  cat "$tmp" > "$SETTINGS"; rm -f "$tmp"
   echo "$done_msg backup at $SETTINGS.bak-graft3"
 else
   rm -f "$tmp"

@@ -81,7 +81,15 @@ class UpdateFromOldCopy(unittest.TestCase):
         win = json.loads(self.win.read_text())
         self.assertEqual(win["model"], "keep")
         whook = win["hooks"]["SessionStart"][0]["hooks"][0]
-        self.assertEqual(whook["command"], "wsl.exe -d Ubuntu -- bash " + digest)
+        # wsl.exe can drop quotes, so its hook has no spaces at all: a * pattern that a Linux
+        # shell expands back to exactly the digest script.
+        self.assertTrue(whook["command"].startswith("wsl.exe -d Ubuntu -- bash "), whook["command"])
+        linux_part = whook["command"][len("wsl.exe -d Ubuntu -- "):]
+        self.assertNotIn(" ", linux_part[len("bash "):])
+        self.assertNotIn('"', linux_part)
+        expanded = subprocess.run(["sh", "-c", "set -- " + linux_part[len("bash "):] + '; echo "$1"'],
+                                  capture_output=True, text=True).stdout.strip()
+        self.assertEqual(expanded, str(new / "bin/brain-digest.sh"))
         self.assertEqual(whook["timeout"], 30)
         self.assertIn("windows/shims", r.stdout)  # reported for the AI to fix
         # The repointed hook is a valid shell command despite the spaces in the folder name.
@@ -92,6 +100,14 @@ class UpdateFromOldCopy(unittest.TestCase):
         self.assertIn("already registered", again.stdout)
         self.assertEqual((new / "bin/canon.sh").read_text(), canon)
 
+    def test_committed_edits_carry_over_too(self):
+        run("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "my roots", cwd=self.copy)
+        r = self.update()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        canon = (self.copy / NEW_REL / "bin/canon.sh").read_text()
+        self.assertIn('VAULT="/mnt/c/Users/me/OneDrive/Notes"', canon)
+        self.assertIn('-not -path "*/void/*"', canon)
+
     def test_blocked_update_changes_nothing(self):
         (self.copy / "AGENTS.md").write_text("in the way\n")
         before = run("git", "status", "--porcelain", cwd=self.copy).stdout
@@ -99,6 +115,7 @@ class UpdateFromOldCopy(unittest.TestCase):
         r = self.update()
         self.assertEqual(r.returncode, 1)
         self.assertIn("UPDATE STOPPED", r.stderr)
+        self.assertIn("AGENTS.md", r.stderr)
         self.assertEqual(run("git", "status", "--porcelain", cwd=self.copy).stdout, before)
         self.assertEqual((self.copy / "bin/canon.sh").read_text(), canon)
         self.assertEqual(run("git", "rev-parse", "--short", "HEAD", cwd=self.copy).stdout.strip(), OLD)
