@@ -30,7 +30,10 @@ stale=$("$ROOT/bin/stale-wikis.sh" 2>/dev/null)
 
 {
   printf '🧠 NEWBRAIN — the owner'\''s second brain is LIVE (%s notes across %s rooms). Query it BEFORE answering any question about the owner'\''s own notes, knowledge, ideas, people, or life.\n' "$nnotes" "$nrooms"
-  printf 'ACCESS: `bash %s/bin/abstain-check.sh "<query>"` then read routed hits via `look.sh` and judge — answer, or honestly say "not in the brain". (fallback: `fts.sh "<keywords>"`.)\n' "${ROOT/#$HOME/~}"
+  # Quoted when the path has spaces (the engine folder does), so a copied command still runs; ~ stays outside the quotes.
+  shown="${ROOT/#$HOME/~}"
+  case "$shown" in *[[:space:]\(\)]*) case "$shown" in "~/"*) shown="~/\"${shown#\~/}\"" ;; *) shown="\"$shown\"" ;; esac ;; esac
+  printf 'ACCESS: `bash %s/bin/abstain-check.sh "<query>"` then read routed hits via `look.sh` and judge — answer, or honestly say "not in the brain". (fallback: `fts.sh "<keywords>"`.)\n' "$shown"
   printf 'ROOMS (name·count): %s\n' "$roomline"
   [ -n "$recent" ] && printf 'Recently indexed:\n%s\n' "$recent"
   [ -n "$lastlog" ] && printf 'Last update: %s\n' "$lastlog"

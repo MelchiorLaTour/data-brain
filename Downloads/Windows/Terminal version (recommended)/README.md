@@ -25,6 +25,19 @@ This folder holds the Windows installer, launcher and tests.
    bash install-wsl.sh
    ```
 
+Then open Claude Code (or your AI) in the engine folder,
+`~/data-brain/Downloads/Mac/Terminal version (recommended)`, and say "run INSTALL.md".
+For its two Windows-specific steps:
+
+- **Doctrine (step 2):** import the copy at the top of the clone,
+  `~/data-brain/DOCTRINE.md` (from Claude Code for Windows:
+  `@\\wsl.localhost\Ubuntu\home\<you>\data-brain\DOCTRINE.md`; the installer
+  prints the exact path). The engine folder's own path has spaces, which break
+  that import over `\\wsl.localhost`.
+- **Startup digest (step 3):** `bash bin/register-digest-hook.sh` from the engine
+  folder sets it up in Claude Code for Windows (and in Ubuntu's Claude, if you
+  have one there).
+
 Your notes can stay in Windows folders: Ubuntu sees `C:\Users\you\Documents`
 as `/mnt/c/Users/you/Documents`. Keep DataBrain itself and its `moc/` search
 data inside Ubuntu, as in step 3.

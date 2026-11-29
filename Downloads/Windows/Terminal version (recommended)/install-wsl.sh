@@ -21,4 +21,11 @@ sqlite3 :memory: "CREATE VIRTUAL TABLE t USING fts5(x);" >/dev/null 2>&1 || {
   echo "sqlite3 is present but lacks FTS5 support." >&2
   exit 1
 }
-exec bash "$ROOT/install.sh"
+bash "$ROOT/install.sh"
+
+# Windows' Claude reads Ubuntu files over \\wsl.localhost, where the engine path's spaces break an
+# @-import. Keep a copy of DOCTRINE.md at the top of the clone; update-wsl.sh keeps it current.
+REPO="$(cd "$ROOT/../../.." && pwd)"
+rm -f "$REPO/DOCTRINE.md"; cp "$ROOT/DOCTRINE.md" "$REPO/DOCTRINE.md"
+echo "Doctrine for your AI (INSTALL.md step 2): $REPO/DOCTRINE.md"
+command -v wslpath >/dev/null 2>&1 && echo "  from Claude Code for Windows: @$(wslpath -w "$REPO/DOCTRINE.md")"
