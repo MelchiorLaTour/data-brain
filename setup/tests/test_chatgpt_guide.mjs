@@ -7,10 +7,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = process.env.DOC_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const html = await fs.readFile(path.join(root, 'Mac download/ChatGPT app/databrain-chatgpt-guide.html'), 'utf8');
+const root = process.env.DOC_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+const html = await fs.readFile(path.join(root, 'Downloads/Mac/ChatGPT app/databrain-chatgpt-guide.html'), 'utf8');
 const readme = await fs.readFile(path.join(root, 'README.md'), 'utf8');
-const macReadme = await fs.readFile(path.join(root, 'Mac download/ChatGPT app/README.md'), 'utf8');
+const macReadme = await fs.readFile(path.join(root, 'Downloads/Mac/ChatGPT app/README.md'), 'utf8');
 const plain = text => text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<(?:br|\/li|\/p|\/h\d|\/button|\/span)[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 const text = plain(html);
 
@@ -20,12 +20,13 @@ assert(steps.length <= 12, `at most 12 steps, found ${steps.length}`);
 
 const PRIVACY = "Your files stay on your Mac. DataBrain has no cloud server and stores nothing of yours. On ChatGPT, only the query and the snippets needed to answer it are sent to OpenAI's model.";
 for (const [name, doc] of [['guide', text], ['README', plain(readme)]]) assert(doc.includes(PRIVACY), `${name} carries the privacy sentence word for word`);
-assert(!/nothing (?:ever )?leaves|nothing is sent/i.test(text + plain(readme).match(/Download for the ChatGPT app[\s\S]*?## Compatibility/)?.[0]), 'no "nothing leaves the machine" claim');
+assert(!/nothing (?:ever )?leaves|nothing is sent/i.test(text + plain(readme) + plain(macReadme)), 'no "nothing leaves the machine" claim');
 assert(!/Claude/i.test(text), 'the ChatGPT guide never names Claude');
-for (const doc of [html, macReadme, readme.match(/## Download for the ChatGPT app[\s\S]*?## Compatibility/)[0]]) assert(!doc.includes('—'), 'no em-dash');
+for (const doc of [html, macReadme, readme]) assert(!doc.includes('—'), 'no em-dash');
 
 // the two things the order names: the installer download and the exact Open Anyway path
-assert(html.includes('releases/download/v0.2.1/DataBrain-ChatGPT-MCP-0.2.1.zip'), 'the guide links the versioned installer, never "latest"');
+assert(html.includes('href="https://github.com/MelchiorLaTour/data-brain/tree/main/Downloads/Mac/ChatGPT%20app"') && !/releases\/latest/.test(html), 'the guide links the GitHub download page in Downloads/Mac/ChatGPT app, never "latest"');
+assert(!/raw\/main|raw\.githubusercontent/.test(html.replace(/raw\.githubusercontent\.com”\?/g, '')), 'Mel 2026-11-30: the guide never starts a download itself; it opens the GitHub page, where the arrow shows the link');
 assert(!/DataBrain-ChatGPT-Installer-/.test(html), 'no old installer name left in the guide (part 45)');
 assert(!/releases\/latest/.test(html));
 assert(/System Settings → Privacy &amp; Security<\/strong>[\s\S]{0,200}Open Anyway[\s\S]{0,200}password[\s\S]{0,60}Open/.test(html), 'the one-time block and the Open Anyway path are spelled out');
@@ -46,8 +47,8 @@ assert(/Run the installer again[\s\S]{0,200}keeps your folders/.test(text), 'the
 // Part 21 (Mel, 2026-11-16): a ChatGPT user is never asked to paste anything into Custom Instructions. Nothing the user can read mentions them:
 // the guide, both READMEs' ChatGPT parts, the installer and uninstaller, the skill and the build script.
 const NO_CI = /custom[\s-]*instruction|personali[sz]ation|copy-line|data-copy="[^"]*databrain_search/i;
-const chatgptDocs = [['guide html', html], ['ChatGPT README', macReadme], ['README ChatGPT part', readme.match(/## Download for the ChatGPT app[\s\S]*?## Compatibility/)[0]]];
-for (const rel of ['setup/chatgpt/Installer - DataBrain ChatGPT MCP.command', 'setup/chatgpt/Uninstaller - DataBrain ChatGPT MCP.command', 'setup/chatgpt/build.sh', 'setup/chatgpt/skills/databrain-save-note/SKILL.md']) chatgptDocs.push([rel, await fs.readFile(path.join(root, rel), 'utf8')]);
+const chatgptDocs = [['guide html', html], ['ChatGPT README', macReadme], ['front page README', readme]];
+for (const rel of ['setup/chatgpt/Installer - DataBrain ChatGPT MCP.command', 'setup/chatgpt/Uninstaller - DataBrain ChatGPT MCP.command', 'setup/chatgpt/build.sh', 'setup/chatgpt/skills/databrain-save-note/SKILL.md']) chatgptDocs.push([rel, await fs.readFile(path.join(root, 'Downloads', 'Mac', 'Terminal version (recommended)', rel), 'utf8')]);
 for (const [name, doc] of chatgptDocs) assert(!NO_CI.test(doc), `${name} must not mention Custom Instructions or Personalization`);
 assert(!/<button class="copy"[^>]*databrain_search/.test(html), 'no pasted search rule in the guide');
 assert(/Private files review\.txt/.test(text) && /keep: no[\s\S]{0,40}keep: yes/.test(text) && /I reviewed my private files/.test(text) && /never says which/.test(text), 'the guide says how to keep a private file: the review file, keep: yes, and the sentence to tell ChatGPT');
@@ -65,8 +66,9 @@ assert(!/Tested on one Mac/.test(text), 'the page does not claim testing it did 
   const stepText = n => plain(html.match(new RegExp(`<span class="n">${n} →</span>([\\s\\S]*?)</li>`))?.[1] ?? '');
   assert(/Improve the model for everyone/.test(stepText(1)) && /before you download anything/.test(stepText(1)), `step 1 is the Improve the model setting: ${stepText(1).slice(0, 120)}`);
   assert(!/Improve the model for everyone/.test(steps.slice(1).map(stepText).join(' ')), 'the training setting is only step 1');
-  for (const phrase of ['data-brain', 'Mac download', 'ChatGPT app', 'download link in the heading', 'only opens a preview page']) assert(stepText(2).includes(phrase), `step 2 says "${phrase}": ${stepText(2).slice(0, 200)}`);
-  for (const phrase of ['Mac download', 'ChatGPT app', 'download link in the heading']) assert(readme.includes(phrase), `the README steps say "${phrase}"`);
+  for (const phrase of ['data-brain → Downloads → Mac → ChatGPT app', 'DataBrain download page on GitHub', 'where the arrow points', 'only opens a preview page', 'click Allow']) assert(stepText(2).includes(phrase), `step 2 says "${phrase}": ${stepText(2).slice(0, 200)}`);
+  assert(readme.includes('(Downloads/Mac/ChatGPT%20app)'), 'the front page links the Downloads/Mac/ChatGPT app folder');
+  assert(macReadme.includes('Use the link in this heading instead'), 'the folder README says to use the download link in the heading');
 }
 // part 34: ChatGPT's own "Enable ChatGPT Computer Use" window is not DataBrain's; step 10 says so in one small italic note
 {
@@ -84,8 +86,10 @@ assert(!/Tested on one Mac/.test(text), 'the page does not claim testing it did 
   assert(/font-style:\s*italic/.test(fine) && Number(fine.match(/font-size:\s*(\d+)px/)?.[1]) <= 15 && /color:\s*var\(--muted\)/.test(fine), `.fine is small italic muted text (readable on the guide's dark page): ${fine}`);
 }
 // the README and the downloads folder point at the same installer
-assert(readme.includes('Mac%20download/ChatGPT%20app/DataBrain-ChatGPT-MCP-0.2.1.zip') && macReadme.includes('DataBrain-ChatGPT-MCP-0.2.1.zip'));
-assert(!/DataBrain-ChatGPT-Installer-/.test(readme + macReadme), 'no old zip name in the READMEs (part 45)');
+const zipUrl = 'https://github.com/MelchiorLaTour/data-brain/raw/main/Downloads/Mac/ChatGPT%20app/DataBrain-ChatGPT-MCP-0.2.2.zip';
+assert(macReadme.includes(zipUrl), 'the folder README links the installer at its Downloads/Mac path');
+assert(/Click here to download DataBrain-ChatGPT-MCP-0\.2\.2\.zip/.test(html), 'the guide names the README link the arrow points at');
+assert(!/DataBrain-ChatGPT-Installer-|Mac%20download|Mac download/.test(readme + macReadme + html), 'no old zip name or old folder in the READMEs or the guide (part 45)');
 assert(/^# DataBrain ChatGPT MCP \(Mac\)$/m.test(macReadme), 'the ChatGPT README is titled DataBrain ChatGPT MCP (Mac)');
-for (const [name, doc] of [['ChatGPT README', macReadme], ['README ChatGPT part', readme.match(/## Download for the ChatGPT app[\s\S]*?## Compatibility/)[0]], ['downloads README', await fs.readFile(path.join(root, 'Mac download/README.md'), 'utf8')]]) assert(!/pre-release|\(test\)|Test build|Not released yet|unless you were asked to test|Not yet tested/i.test(doc), `${name}: no test or pre-release wording`);
+for (const [name, doc] of [['ChatGPT README', macReadme], ['front page README', readme]]) assert(!/pre-release|\(test\)|Test build|Not released yet|unless you were asked to test|Not yet tested/i.test(doc), `${name}: no test or pre-release wording`);
 console.log(`PASS: ChatGPT guide: ${steps.length} steps, the installer and the Open Anyway path, the picker folder step, the privacy sentence word for word, the training note, no Custom Instructions anywhere, repair and no-AI recovery, no Claude wording, no em-dash, no [CHECK] markers, no test wording.`);

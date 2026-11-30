@@ -20,11 +20,11 @@ const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], {
   env: { ...process.env, DATABRAIN_PACKAGING_OUT_DIR: path.join(work, 'out'), ...(process.env.DATABRAIN_NODE_TGZ || !existsSync(scratchTgz) ? {} : { DATABRAIN_NODE_TGZ: scratchTgz }) }, encoding: 'utf8',
 });
 assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
-const zip = path.join(work, 'out/DataBrain-ChatGPT-MCP-0.2.1.zip');
+const zip = path.join(work, 'out/DataBrain-ChatGPT-MCP-0.2.2.zip');
 execFileSync('xattr', ['-w', 'com.apple.quarantine', `0083;${Math.floor(Date.now() / 1000).toString(16)};Safari;`, zip]);
 await fs.mkdir(path.join(work, 'unpacked'));
 execFileSync('ditto', ['-x', '-k', zip, path.join(work, 'unpacked')]);
-const top = path.join(work, 'unpacked/DataBrain-ChatGPT-MCP-0.2.1');
+const top = path.join(work, 'unpacked/DataBrain-ChatGPT-MCP-0.2.2');
 execFileSync('xattr', ['-wr', 'com.apple.quarantine', '0083;6ae7cc02;Safari;', top]);
 
 const { temp, home, dataHome, statePath } = await fakeHome('journey');
@@ -59,7 +59,7 @@ try {
   // 2. the app starts the server from config.toml; the user says "Set up my DataBrain": one picker, one Accept
   server = startFromConfig();
   const init = await server.initialize({ elicitation: { form: {}, url: {} } });
-  assert.equal(init.serverInfo.version, '0.2.1');
+  assert.equal(init.serverInfo.version, '0.2.2');
   assert(/Stage: not configured/.test(await server.tool('databrain_setup_status')));
   let pickerShownBeforeAnything = null;
   server.answerWith(async params => {
@@ -94,8 +94,8 @@ try {
   await until(async () => (await server.tool('databrain_setup_status')).includes('DataBrain is ready'), 'ready again after the note', 120000);
   const verify = await server.tool('databrain_verify_install');
   assert(!/^FAIL:/m.test(verify), `verify has no FAIL:\n${verify}`);
-  assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.1 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
-  assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.1/.test(verify), verify);
+  assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.2 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
+  assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.2/.test(verify), verify);
   const repaired = await server.tool('databrain_repair');
   assert(!/error|failed/i.test(repaired.split('\n')[0]), repaired);
   assert(/Stage: ready\./.test(await server.tool('databrain_setup_status')));
