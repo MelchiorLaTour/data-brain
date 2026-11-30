@@ -12,6 +12,7 @@ const html = await fs.readFile(path.join(root, 'Downloads/Mac/ChatGPT app/databr
 const step = n => html.match(new RegExp(`<span class="n">${n} →</span>([\\s\\S]*?)</li>`))?.[1] ?? '';
 
 const SHOTS = [
+  ['step2-download-link', 2, 'where the arrow points.', 'Do not click the file name', /Click here to download/],
   // [name, step, text that must come before the image in that step, text that must come after it (or null), alt must name]
   ['step3-installer-folder', 3, 'double-click <strong>Installer</strong>', null, /Installer - DataBrain ChatGPT MCP/],
   ['step4-not-opened', 4, 'Click <strong>Done</strong>.', 'System Settings', /Done/],
@@ -55,4 +56,4 @@ const max = Number(rule.match(/max-width:\s*(\d+)px/)?.[1]);
 assert(max >= 360 && max <= 420, `.shot max-width is 360-420 px (found ${rule.trim() || 'no .shot rule'})`);
 assert(/display:\s*block/.test(rule) && /height:\s*auto/.test(rule), '.shot sits on its own line under the text and keeps its proportions');
 
-console.log(`PASS: ChatGPT guide screenshots: ${SHOTS.length} embedded PNGs in steps 3 and 4, each after the sentence it shows, alt text on each, max-width ${max}px.`);
+console.log(`PASS: ChatGPT guide screenshots: ${SHOTS.length} embedded PNGs in steps 2, 3 and 4, each after the sentence it shows, alt text on each, max-width ${max}px.`);

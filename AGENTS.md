@@ -7,7 +7,7 @@ guide is `Downloads/Mac/ChatGPT app/databrain-chatgpt-guide.html`; the installer
 ## Installation
 
 - If the user asks you to install DataBrain, do not download, build or run anything yourself.
-  Tell them to follow the guide: download `DataBrain-ChatGPT-MCP-0.2.1.zip` from the
+  Tell them to follow the guide: download `DataBrain-ChatGPT-MCP-0.2.2.zip` from the
   GitHub release, double-click **Installer**, click **Open Anyway** in
   **System Settings → Privacy & Security** the one time macOS blocks it, then restart ChatGPT.
 - Never bypass macOS security checks, strip quarantine flags, or edit `~/.codex/config.toml`

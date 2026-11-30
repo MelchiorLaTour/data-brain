@@ -16,11 +16,11 @@ const work = await fs.mkdtemp(path.join(os.tmpdir(), 'databrain-skill-test.'));
 const out = path.join(work, 'out');
 const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], { env: { ...process.env, DATABRAIN_PACKAGING_OUT_DIR: out, ...(process.env.DATABRAIN_NODE_TGZ || !existsSync(scratchTgz) ? {} : { DATABRAIN_NODE_TGZ: scratchTgz }) }, encoding: 'utf8' });
 assert.equal(build.status, 0, `build failed: ${build.stdout}\n${build.stderr}`);
-const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.1.zip');
+const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.2.zip');
 async function unpack(label) {
   const folder = path.join(work, `unpacked-${label}`); await fs.mkdir(folder);
   execFileSync('ditto', ['-x', '-k', zip, folder]);
-  return path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.1');
+  return path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.2');
 }
 const runIn = (top, name, home) => spawnSync(path.join(top, name), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const install = (top, home) => runIn(top, 'Installer - DataBrain ChatGPT MCP.command', home);
@@ -93,7 +93,7 @@ try {
   assert(/Rule:\s+Always-on rule: removed/.test(removed.stdout), `the uninstaller says it removed the rule:\n${removed.stdout}`);
   assert(!/databrain-managed/.test(readFileSync(path.join(home2.home, '.codex/config.toml'), 'utf8')), 'no managed block is left');
   assert.equal(readFileSync(path.join(home2.home, '.codex/config.toml'), 'utf8'), otherConfig, 'the settings file is back to its other content, byte for byte');
-  assert(!existsSync(path.join(home2.home, 'Library/Application Support/DataBrain/app/0.2.1')), 'this version\'s copy is removed');
+  assert(!existsSync(path.join(home2.home, 'Library/Application Support/DataBrain/app/0.2.2')), 'this version\'s copy is removed');
   assert.equal(readFileSync(path.join(home2.home, '.agents/skills/someone-elses/SKILL.md'), 'utf8'), 'not ours\n', 'another skill is untouched');
   assert.equal(readFileSync(path.join(home2.home, 'DataBrain/moc/index.tsv'), 'utf8'), 'kept\n', 'the brain is untouched');
   assert(/Your DataBrain \(your index and notes\) and your documents were not touched/.test(removed.stdout), 'it says so');

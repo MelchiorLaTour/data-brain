@@ -22,7 +22,7 @@ const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], {
 });
 assert.equal(build.status, 0, `build failed: ${build.stdout}\n${build.stderr}`);
 assert(/Boot test OK/.test(build.stdout), build.stdout);
-const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.1.zip');
+const zip = path.join(out, 'DataBrain-ChatGPT-MCP-0.2.2.zip');
 const expectedZipSha = readFileSync(`${zip}.sha256`, 'utf8').split(/\s+/)[0];
 assert.equal(execFileSync('shasum', ['-a', '256', zip], { encoding: 'utf8' }).split(/\s+/)[0], expectedZipSha, 'the .sha256 file matches the zip');
 
@@ -32,7 +32,7 @@ async function unpack(label) {
   const folder = path.join(work, `unpacked-${label}`);
   await fs.mkdir(folder);
   execFileSync('ditto', ['-x', '-k', zip, folder]);
-  const top = path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.1');
+  const top = path.join(folder, 'DataBrain-ChatGPT-MCP-0.2.2');
   execFileSync('xattr', ['-wr', 'com.apple.quarantine', '0083;6ae7cc02;Safari;', top]);
   return top;
 }
@@ -50,7 +50,7 @@ const treeOf = async dir => {
   return found.sort();
 };
 const blockFor = home => {
-  const dest = `${home}/Library/Application Support/DataBrain/app/0.2.1`;
+  const dest = `${home}/Library/Application Support/DataBrain/app/0.2.2`;
   return `[mcp_servers.databrain]\ncommand = "${dest}/node/bin/node"\nargs = ["${dest}/setup/mcp/server.mjs", "--databrain-client", "chatgpt", "--databrain-desktop-only"]\nenv_vars = ["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"]\nstartup_timeout_sec = 30\ntool_timeout_sec = 1200\n`;
 };
 const appRootOf = home => path.join(home, 'Library/Application Support/DataBrain/app');
@@ -66,15 +66,15 @@ try {
   const fresh = await fakeHome('installer-fresh');
   const first = run(top, fresh.home);
   assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
-  assert(/DataBrain for ChatGPT 0\.2\.1 is installed\./.test(first.stdout) && /quit ChatGPT \(Command-Q\)/.test(first.stdout) && /Set up my DataBrain/.test(first.stdout), first.stdout);
+  assert(/DataBrain for ChatGPT 0\.2\.2 is installed\./.test(first.stdout) && /quit ChatGPT \(Command-Q\)/.test(first.stdout) && /Set up my DataBrain/.test(first.stdout), first.stdout);
   assert(!first.stdout.includes(fresh.home) && !first.stderr.trim(), `plain output, home shown as ~: includesHome=${first.stdout.includes(fresh.home)} stderr=${JSON.stringify(first.stderr)} home=${fresh.home}`);
   assert.equal(readConfig(fresh.home), blockFor(fresh.home), 'the new settings file holds exactly the databrain entry');
   assert.equal((readRawConfig(fresh.home).match(/# >>> databrain-managed: developer_instructions/g) || []).length, 1, 'the always-on rule block is written once');
   assert(/Rule:\s+Always-on rule: written/.test(first.stdout), `the installer says the rule was written:\n${first.stdout}`);
-  const dest = path.join(appRootOf(fresh.home), '0.2.1');
+  const dest = path.join(appRootOf(fresh.home), '0.2.2');
   for (const file of ['node/bin/node', 'setup/mcp/server.mjs', 'setup/chatgpt/VERSION', 'BUILDINFO.txt', 'bin/fts.sh']) assert(existsSync(path.join(dest, file)), `${file} installed`);
   assert.equal(execFileSync(path.join(dest, 'node/bin/node'), ['-v'], { encoding: 'utf8' }).trim(), 'v24.22.2');
-  assert.deepEqual((await fs.readdir(appRootOf(fresh.home))).sort(), ['0.2.1'], 'no staging leftovers');
+  assert.deepEqual((await fs.readdir(appRootOf(fresh.home))).sort(), ['0.2.2'], 'no staging leftovers');
   assert(!existsSync(path.join(dest, 'PAYLOAD.sha256')), 'the checksum list stays in the download: the installed copy is exactly the files it lists');
   assert(!existsSync(path.join(fresh.home, 'DataBrain')), 'the installer never creates the brain');
   assert.deepEqual(await fs.readdir(fresh.home).then(names => names.sort()), ['.agents', '.codex', 'Documents', 'Library'], 'nothing else appeared in the home folder (Documents is the fake home\'s own empty folder)');
@@ -89,13 +89,13 @@ try {
   try {
     const init = await server.initialize({ elicitation: { form: {} } });
     assert.equal(init.serverInfo.name, 'databrain');
-    assert.equal(init.serverInfo.version, '0.2.1', 'the ChatGPT package reports its own version');
+    assert.equal(init.serverInfo.version, '0.2.2', 'the ChatGPT package reports its own version');
     assert((await server.ask('tools/list', {})).result.tools.length >= 20);
     assert(/Stage: not configured/.test(await server.tool('databrain_setup_status')));
     const verify = await server.tool('databrain_verify_install');
-    assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.1; packaged files match their embedded digest/.test(verify), verify);
+    assert(/(?:PASS|PARTIAL): Package identity — DataBrain for ChatGPT 0\.2\.2; packaged files match their embedded digest/.test(verify), verify);
     assert(!/^FAIL:/m.test(verify), verify);
-    assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.1 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
+    assert(/^BLOCKED: GitHub release match — No published GitHub release v0\.2\.2 is available/m.test(verify), `the release check asked the local stub, not GitHub:\n${verify}`);
   } finally { await server.stop(); }
   assert(!existsSync(path.join(fresh.home, 'DataBrain')), 'starting the server does not create the brain either');
 

@@ -15,14 +15,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'databrain-healthy.'));
 const build = spawnSync('bash', [path.join(root, 'setup/chatgpt/build.sh')], { env: { ...process.env, DATABRAIN_PACKAGING_OUT_DIR: path.join(work, 'out') }, encoding: 'utf8' });
 assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
-execFileSync('ditto', ['-x', '-k', path.join(work, 'out/DataBrain-ChatGPT-MCP-0.2.1.zip'), path.join(work, 'unpacked')]);
-const top = path.join(work, 'unpacked/DataBrain-ChatGPT-MCP-0.2.1');
+execFileSync('ditto', ['-x', '-k', path.join(work, 'out/DataBrain-ChatGPT-MCP-0.2.2.zip'), path.join(work, 'unpacked')]);
+const top = path.join(work, 'unpacked/DataBrain-ChatGPT-MCP-0.2.2');
 
 const { home } = await fakeHome('healthy');
 await writeNotes(path.join(home, 'Desktop'), { 'Garden.md': '# Garden plan\nTrellis code 7-Q-41 for the north fence. healthymarker\n' });
 const installed = spawnSync(path.join(top, 'Installer - DataBrain ChatGPT MCP.command'), [], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: work }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 assert.equal(installed.status, 0, installed.stdout + installed.stderr);
-const dest = path.join(home, 'Library/Application Support/DataBrain/app/0.2.1');
+const dest = path.join(home, 'Library/Application Support/DataBrain/app/0.2.2');
 // a release build is made from a clean tree; BUILDINFO.txt is outside the payload digest, so this changes nothing else
 const buildinfoPath = path.join(dest, 'BUILDINFO.txt');
 await fs.writeFile(buildinfoPath, readFileSync(buildinfoPath, 'utf8').replace('source_tree=dirty', 'source_tree=clean'));

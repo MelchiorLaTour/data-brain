@@ -4168,7 +4168,16 @@ function runEngine(script, args = [], job) {
         await clearIndexWorkerCommand(job, child.pid);
         if (timedOut) reject(new Error(`${script} exceeded the four-hour command limit; the resumable setup checkpoint remains. Retry from setup status.`));
         else if (code !== 0) reject(new Error(`${script} failed${stderr.trim() ? `: ${stderr.trim().slice(0, 1000)}` : '.'}`));
-        else resolve();
+        else {
+          // Test only (Part 48): ingest leaves out the file with this name silently, as a file that can never reach the index would be.
+          const drop = script === 'ingest-root.sh' && testHook('DATABRAIN_TEST_INGEST_DROP');
+          if (drop) {
+            const indexPath = path.join(mocDir, 'index.tsv');
+            const text = await fs.readFile(indexPath, 'utf8');
+            await fs.writeFile(indexPath, text.split('\n').filter(line => !line || line.startsWith('#') || path.basename(decodeIndexPath(line.split('\t', 1)[0])) !== drop).join('\n'));
+          }
+          resolve();
+        }
       }, reject).catch(reject);
     });
   });
@@ -4730,6 +4739,11 @@ async function runCatchupWorker() {
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, stopAllGroups);
   logStage(logJob, 'catchup-worker', startedMs, `pid=${process.pid} started`);
   let outcome = 'index current, nothing left to tidy';
+  // Part 48: what the last refresh left outstanding (files with size and time), and that refresh. See below.
+  let leftBefore = null;
+  let lastRefresh = null;
+  const outstanding = async result => JSON.stringify(await Promise.all([...result.added, ...result.changed, ...result.deleted, ...result.untracked].sort()
+    .map(file => fs.stat(file).then(info => `${file}:${info.size}:${info.mtimeMs}`, () => file))));
   try {
     const deadline = Date.now() + catchupMaxMs();
     for (;;) {
@@ -4743,11 +4757,29 @@ async function runCatchupWorker() {
       let result = null;
       try { result = await freshnessResultFor(roots); } catch {}
       if (!result || result.stale) {
+        // Part 48: a file that can never reach the index kept this loop refreshing until the time limit, and again at every start. After each
+        // refresh, the new files still not indexed count as left out by that pass (Part 19 parking; the ones ingest listed itself are counted
+        // there). Two refreshes in a row that leave the same files outstanding, unchanged, made no progress: those files are parked by then
+        // (tried again when they change) and the worker stops.
+        let left = null;
+        if (lastRefresh && result) {
+          const listed = new Set((lastRefresh.skippedFiles || []).map(entry => entry.file));
+          try { await recordLeftOut(path.join(stateDir, 'left-out.json'), result.added.filter(file => !listed.has(file))); } catch {}
+          left = await outstanding(result);
+        }
+        if (left !== null && left === leftBefore) {
+          outcome = `no progress: ${JSON.parse(left).length} file(s) stayed out of the index after two refreshes in a row; set aside until they change`;
+          break;
+        }
+        leftBefore = left;
         const job = startAutoRefresh(roots, result);
         await job.done;
         if (job.status !== 'complete') { outcome = `refresh ${job.status}`; break; }
+        lastRefresh = job;
         continue;   // look again: a file may have changed while it ran
       }
+      lastRefresh = null;
+      leftBefore = null;
       if (!existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE))) break;
       if (housekeepingBusy()) { await sleepMs(Math.min(30000, Math.max(100, Math.round(housekeepingIdleMs() / 10)))); continue; }   // a chat is going on: tidy after a quiet spell
       // A live server waiting to tidy runs the pass itself (one pass, as before); this worker runs it only once no server has been waiting for a while.
