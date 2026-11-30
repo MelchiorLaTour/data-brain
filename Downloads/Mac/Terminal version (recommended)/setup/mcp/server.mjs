@@ -5474,7 +5474,11 @@ async function freshnessResultFor(roots) {
   const notWaiting = unindexed.filter(file => !waitingCloud.has(file));
   // Part 19: a file the ingest pass left out twice in a row, unchanged, is not "new" any more: counting it made the index stale after every refresh, forever.
   const parked = stateDir ? await parkedAmong(path.join(stateDir, 'left-out.json'), notWaiting.filter(file => !indexedPaths.has(file))) : new Set();
-  const countable = notWaiting.filter(file => !parked.has(file));   // 0.1.45: only a file that is not indexed is asked about (a stat process each); 0.1.44 asked for every file, about 9 s of a frozen server on 6,000 rows
+  // A file DataBrain is not allowed to open can never be added, so it is not a new file waiting for a refresh either: counting it made a ChatGPT
+  // catch-up worker refresh in a loop and the check say "catching up" forever. The inventory counts it as unreadable instead.
+  const blocked = new Set((await Promise.all(notWaiting.filter(file => !indexedPaths.has(file) && !parked.has(file))
+    .map(file => fs.access(file, fsConstants.R_OK).then(() => null, error => (error.code === 'EACCES' || error.code === 'EPERM' ? file : null))))).filter(Boolean));
+  const countable = notWaiting.filter(file => !parked.has(file) && !blocked.has(file));   // 0.1.45: only a file that is not indexed is asked about (a stat process each); 0.1.44 asked for every file, about 9 s of a frozen server on 6,000 rows
   const result = await checkFreshness({ roots, indexText, livePaths: countable, baselineText, datalessAmong });
   // 0.1.37 rows for files in /Applications: the next refresh (fast or full) drops them, so they make the index stale until then.
   const leftover = codexMode ? [] : applicationsFileRows(indexText, allRoots);
@@ -6319,9 +6323,11 @@ async function verifyInstall() {
     const databaseHealthy = database && Number(database[1]) === rows.length;
     const freshnessCurrent = /Source freshness: current\./.test(health);
     const reconciled = indexRow && inventory && Number(indexRow[1]) === rows.length && Number(inventory[1]) === rows.length &&
-      Number(inventory[2]) === 0 && Number(indexRow[2]) === 0 && Number(indexRow[3]) === 0 && Number(indexRow[4]) === 0;
+      Number(inventory[2]) - (chatgptMode ? Number(inventory[4]) : 0) === 0 && Number(indexRow[2]) === 0 && Number(indexRow[3]) === 0 && Number(indexRow[4]) === 0;   // ChatGPT: an unreadable file is "eligible missing" too; it is reported as unreadable (PARTIAL), not as a gap
     const exceptionCounts = inventory && inventory.slice(3).map(Number);
-    const hasInventoryExceptions = exceptionCounts?.some(count => count > 0) || false;
+    // ChatGPT (Mel, 2026-11-30): unsupported, cloud-only and empty files are normal on every Mac (pictures, apps), so they are counted but
+    // do not make the row PARTIAL; only unreadable files or folder errors (DataBrain was blocked from something it should read) do.
+    const hasInventoryExceptions = chatgptMode ? Boolean(exceptionCounts && (exceptionCounts[1] > 0 || exceptionCounts[4] > 0)) : exceptionCounts?.some(count => count > 0) || false;
     // Part 28: the file list is redrawn by housekeeping at a quiet moment, so right after a change it can lag the index. While that pass is
     // waiting (pending mark present) and everything else is sound, the lag is a PARTIAL (catching up), not a FAIL.
     const tidyWaiting = !codexMode && Boolean(stateDir) && existsSync(path.join(stateDir, HOUSEKEEPING_PENDING_FILE)) && Boolean(indexRow) && Boolean(inventory) &&
@@ -6334,7 +6340,7 @@ async function verifyInstall() {
       Number(indexRow[3]) === 0 && Number(indexRow[4]) === 0 && (await launchCatchupWorker('install check').catch(() => false) || lockHeldElsewhere(CATCHUP_WORKER_LOCK));
     if (catchingUp) mark('PARTIAL', 'Selected-source health', `catching up: ${fresh.slice(1).reduce((sum, count) => sum + Number(count), 0)} new or changed files are being added (DataBrain started this itself)`);
     else mark(healthState, 'Selected-source health',
-      `${roots.length} approved folder(s), ${rows.length} indexed record(s); inventory ${reconciled ? 'reconciled' : tidyWaiting ? 'is catching up (it is redrawn when DataBrain is idle)' : 'has gaps'}, exceptions unsupported ${inventory?.[3] ?? '?'}, unreadable ${inventory?.[4] ?? '?'}, cloud placeholders ${inventory?.[5] ?? '?'}, empty ${inventory?.[6] ?? '?'}, traversal errors ${inventory?.[7] ?? '?'}; search database ${databaseHealthy ? 'healthy' : 'unhealthy'}, freshness ${freshnessCurrent ? 'current' : 'stale or unavailable'}`);
+      `${chatgptMode && roots.includes(appContentRoot()) ? `${roots.length - 1} approved folder(s) plus DataBrain's copy of your apps (Notes, Reminders)` : `${roots.length} approved folder(s)`}, ${rows.length} indexed record(s); inventory ${reconciled ? 'reconciled' : tidyWaiting ? 'is catching up (it is redrawn when DataBrain is idle)' : 'has gaps'}, exceptions unsupported ${inventory?.[3] ?? '?'}, unreadable ${inventory?.[4] ?? '?'}, cloud placeholders ${inventory?.[5] ?? '?'}, empty ${inventory?.[6] ?? '?'}, traversal errors ${inventory?.[7] ?? '?'}; search database ${databaseHealthy ? 'healthy' : 'unhealthy'}, freshness ${freshnessCurrent ? 'current' : 'stale or unavailable'}`);
 
     for (const [checkState, label, detail] of await localReadinessChecks(state, rows)) mark(checkState, label, detail);
 
